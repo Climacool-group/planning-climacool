@@ -198,9 +198,13 @@ function guess(geo,names){
 /* ===== rapport ===== */
 let PLAN=null,KM=null,FILE="",TEXT="";
 const listFr=a=>a.length<2?a.join(""):a.slice(0,-1).join(", ")+" et "+a[a.length-1];
-function daysList(ds){// "03, 04 et 05/11"
-  const byM={};ds.forEach(s=>{const[,m,d]=s.split("-");(byM[m]=byM[m]||[]).push(d)});
-  return listFr(Object.entries(byM).map(([m,d])=>listFr(d)+"/"+m));
+function daysList(ds){// "03 et 04/11" ou "du 02 au 13/11" (les week-ends ne coupent pas une suite)
+  const t=s=>new Date(s+"T12:00");const runs=[];
+  ds.slice().sort().forEach(s=>{const r=runs[runs.length-1];const gap=r?Math.round((t(s)-t(r[r.length-1]))/864e5):0;
+    if(r&&(gap===1||(gap===3&&t(s).getDay()===1)))r.push(s);else runs.push([s])});
+  const dm=s=>s.slice(8,10)+"/"+s.slice(5,7);
+  const parts=[];runs.forEach(r=>{if(r.length>=3)parts.push("du "+r[0].slice(8,10)+" au "+dm(r[r.length-1]));else r.forEach(x=>parts.push(dm(x)))});
+  return listFr(parts);
 }
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function render(){
@@ -217,7 +221,7 @@ function render(){
   html+="<h2>Malades, congés et absences selon le planning</h2><ul class='rep'>";txt+="\nABSENCES SELON LE PLANNING\n";
   people.forEach(n=>{
     const by={};let worked=0;days.forEach(d=>{const e=PLAN[d]&&PLAN[d][n];if(!e)return;e.abs.forEach(k=>(by[k]=by[k]||[]).push(d));if(e.work.length&&!e.abs.length)worked++});
-    const parts=Object.entries(by).map(([k,ds])=>k+(ds.length>1?" "+ds.length+" jours, les ":" le ")+daysList(ds));
+    const parts=Object.entries(by).map(([k,ds])=>k+(ds.length>1?" "+ds.length+" jours : ":" le ")+daysList(ds));
     const tot=kmOf[n]?Math.round(Object.entries(kmOf[n]).filter(([d])=>d.startsWith($("mois").value)).reduce((s,[,r])=>s+r.km,0)):null;
     const line=parts.length?parts.join(" ; "):"aucune absence";
     html+="<li><b>"+esc(n)+"</b> : "+esc(line)+(tot!==null?"<span class='k'>"+tot+" km</span>":"")+"<br><span class='mute'>"+worked+" jour"+(worked>1?"s":"")+" sur chantier au planning</span></li>";
