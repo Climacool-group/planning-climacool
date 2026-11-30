@@ -211,6 +211,7 @@ function daysList(ds){// "03 et 04/11" ou "du 02 au 13/11" (les week-ends ne cou
 }
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function render(){
+  if(!PLAN)return;// le planning est encore en cours de lecture
   const [y,m]=$("mois").value.split("-").map(Number);const out=$("out");const fer=feries(y);
   const names=[...new Set(Object.values(PLAN).flatMap(o=>Object.keys(o)))].sort((a,b)=>a.localeCompare(b,"fr"));
   const days=[];for(let d=new Date(y,m-1,1);d.getMonth()===m-1;d=addDays(d,1))days.push(ymd(d));
@@ -265,10 +266,13 @@ function render(){
   }else out.innerHTML=html;
   TEXT=txt;$("copy").disabled=$("print").disabled=false;
 }
+let loadId=0;
 async function load(){
+  const id=++loadId;PLAN=null;
   const[y,m]=$("mois").value.split("-").map(Number);
   $("status").className="status";$("status").textContent="Lecture du planning de "+MOIS[m-1]+" "+y+"…";$("out").innerHTML="";
-  try{PLAN=await loadPlanning(y,m-1)}catch(e){$("status").className="status err";$("status").textContent="Le planning n'a pas pu être lu ("+e.message+"). Réessayez dans un instant.";return}
+  let P;try{P=await loadPlanning(y,m-1)}catch(e){if(id!==loadId)return;$("status").className="status err";$("status").textContent="Le planning n'a pas pu être lu ("+e.message+"). Réessayez dans un instant.";return}
+  if(id!==loadId)return;PLAN=P;
   $("status").textContent="Planning de "+MOIS[m-1]+" "+y+" lu"+(FILE?" · fichier Geodynamics : "+FILE:"")+".";
   render();
 }
