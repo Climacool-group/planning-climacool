@@ -158,6 +158,7 @@ dialog.wide{width:min(980px,96vw)}
   <button id="copyWeek" class="main">Copier la semaine…</button>
   <button id="impBtn" hidden title="Charger une semaine depuis un fichier préparé">Importer</button><input type="file" id="impFile" accept=".json,application/json" hidden>
   <button id="logBtn" hidden title="Historique de toutes les modifications">Historique</button>
+  <button id="salBtn" hidden title="Malades, congés et kilomètres du mois pour les salaires">Salaires</button>
   <button id="preview" hidden title="Voir le planning comme un employé qui ne peut que proposer">Aperçu lecteur</button>
   <span class="badge" id="mode">Chargement…</span>
 </header>
@@ -432,7 +433,7 @@ function drawLog(){
     [d.toLocaleDateString("fr-BE")+" "+d.toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit"}),r.who||"?",r.action,r.detail].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.append(td)});tb.append(tr)});
   $("logInfo").textContent=rows.length+" action(s)"+(rows.length>500?", 500 affichées":"");
 }
-$("logQ").addEventListener("input",drawLog);$("logP").addEventListener("change",openLog);$("logClose").onclick=()=>$("dlgLog").close();$("logBtn").onclick=openLog;
+$("logQ").addEventListener("input",drawLog);$("logP").addEventListener("change",openLog);$("logClose").onclick=()=>$("dlgLog").close();$("logBtn").onclick=openLog;$("salBtn").onclick=()=>{location.href="salaires.html"};
 
 async function pwrite(p,del,act){
   try{const r=pcol(week).doc(p.id);if(del)await r.delete();else await r.set({...clean(p),target:p.target||"",author:p.author||""});
@@ -722,7 +723,7 @@ function setMode(){
   else if(canWrite){m.textContent="Mode modification";m.className="badge ok"}
   else{m.textContent=preview?"Aperçu lecteur : propositions":"Lecture seule · propositions possibles";m.className="badge prop"}
   $("copyWeek").hidden=!canWrite;$("undo").hidden=!canWrite;$("help").hidden=!canWrite;$("helpP").hidden=!canPropose();
-  $("preview").hidden=!isEditor;$("logBtn").hidden=!isEditor;$("impBtn").hidden=!canWrite||view==="month";
+  $("preview").hidden=!isEditor;$("logBtn").hidden=!isEditor;$("salBtn").hidden=!isEditor||typeof m365Boot!=="function";$("impBtn").hidden=!canWrite||view==="month";
   if(view==="month"){$("copyWeek").hidden=true;$("undo").hidden=true;$("help").hidden=true;$("helpP").hidden=true}$("preview").textContent=preview?"Revenir en modification":"Aperçu lecteur";
 }
 let toastT=null;
