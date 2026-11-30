@@ -43,16 +43,20 @@ button:disabled{opacity:.45;cursor:default}
 .dh:hover button,.dh button:focus-visible{opacity:1}
 .cell{border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-height:54px;padding:3px;display:flex;flex-wrap:wrap;gap:3px;align-content:flex-start;align-items:flex-start}
 .cell.we{background:var(--we)}
+.cell.half{min-height:22px;padding:1px 3px}
+.gut.half{min-height:22px;flex-direction:row;justify-content:center;gap:1px;padding:0}
+.gut.half button{width:14px;height:14px;font-size:11px;border-radius:3px}
 .gut{border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:2px 0;color:var(--mute);font-size:11px}
 .gut.corner{position:sticky;top:0;z-index:3;background:var(--bg);border-bottom:2px solid var(--ink);justify-content:flex-end}
 .gut button{min-height:0;width:22px;height:22px;padding:0;font-size:15px;font-weight:600;line-height:1;border-radius:5px;color:var(--ink)}
 .gut button:hover{background:var(--sky);border-color:var(--sky);color:#fff}
 .cell.over{background:color-mix(in srgb,var(--sky) 16%,transparent);outline:2px dashed var(--sky);outline-offset:-3px}
 .edit .cell:empty:hover{background:var(--soft);cursor:copy}
-.card{flex:1 1 64px;height:var(--h,46px);border-radius:5px;background:var(--c);color:var(--cardink);border:1px solid color-mix(in srgb,var(--c) 70%,#000);box-shadow:inset 0 14px 0 rgba(255,255,255,.28);padding:3px 6px;overflow:hidden;user-select:none;touch-action:none;position:relative}
+.card{flex:1 1 36px;height:var(--h,46px);border-radius:5px;background:var(--c);color:var(--cardink);border:1px solid color-mix(in srgb,var(--c) 70%,#000);box-shadow:inset 0 14px 0 rgba(255,255,255,.28);padding:3px 6px;overflow:hidden;user-select:none;touch-action:none;position:relative}
 .edit .card{cursor:grab}
 .card .t{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .d{font-size:12.5px;line-height:1.3;white-space:pre-wrap;overflow-wrap:anywhere}
+.card:not(.tall):not(.prop) .d{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .rz{position:absolute;left:0;right:0;bottom:0;height:8px;cursor:ns-resize}
 .edit .card:hover .rz::after{content:"";position:absolute;left:50%;bottom:2px;width:22px;margin-left:-11px;height:3px;border-radius:2px;background:currentColor;opacity:.45}
 .card.rs{outline:2px solid var(--sky)}
@@ -152,6 +156,7 @@ dialog.wide{width:min(980px,96vw)}
   <div class="sp"></div>
   <button id="undo" disabled title="Ctrl+Z">↶ Annuler</button>
   <button id="copyWeek" class="main">Copier la semaine…</button>
+  <button id="impBtn" hidden title="Charger une semaine depuis un fichier préparé">Importer</button><input type="file" id="impFile" accept=".json,application/json" hidden>
   <button id="logBtn" hidden title="Historique de toutes les modifications">Historique</button>
   <button id="preview" hidden title="Voir le planning comme un employé qui ne peut que proposer">Aperçu lecteur</button>
   <span class="badge" id="mode">Chargement…</span>
@@ -200,6 +205,16 @@ dialog.wide{width:min(980px,96vw)}
   <h2>Historique des modifications</h2>
   <div class="logbar"><input id="logQ" type="search" placeholder="Rechercher un nom, un chantier, une personne…" aria-label="Rechercher dans l'historique"><select id="logP" aria-label="Période"><option value="7">7 derniers jours</option><option value="31" selected>30 derniers jours</option><option value="92">3 derniers mois</option><option value="366">12 derniers mois</option><option value="0">Tout</option></select><span class="sp"></span><span id="logInfo" class="mtag"></span><button id="logClose">Fermer</button></div>
   <div class="logwrap"><table><thead><tr><th>Date</th><th>Par</th><th>Action</th><th>Détail</th></tr></thead><tbody id="logBody"></tbody></table></div>
+</dialog>
+
+<dialog id="dlgImp">
+  <h2>Importer une semaine</h2>
+  <p id="impMsg"></p>
+  <div class="row">
+    <button class="main" id="impRep">Remplacer la semaine</button>
+    <button id="impAdd">Ajouter en dessous</button>
+    <button id="impNo">Annuler</button>
+  </div>
 </dialog>
 
 <dialog id="dlgCopy">
@@ -353,12 +368,14 @@ function render(){
   const maxLine=cards.concat(props).reduce((a,c)=>Math.max(a,c.line),-1);
   const pending=new Set(props.map(p=>p.target).filter(Boolean));
   const rows=Math.max(maxLine+3,20);
+  const used=new Set(cards.concat(props).map(c=>c.line));
   for(let r=0;r<rows;r++)for(let dIdx=-1;dIdx<7;dIdx++){
-    if(dIdx<0){const g=document.createElement("div");g.className="gut";
+    const half=!used.has(r);
+    if(dIdx<0){const g=document.createElement("div");g.className="gut"+(half?" half":"");
       if(canWrite){const ins=document.createElement("button");ins.textContent="+";ins.title="Insérer une ligne vide ici (décale les lignes en dessous)";ins.onclick=()=>shiftLines(r,1);g.append(ins);
         if(r<=maxLine&&!cards.some(c=>c.line===r)&&!props.some(c=>c.line===r)){const del=document.createElement("button");del.textContent="−";del.title="Supprimer cette ligne vide";del.onclick=()=>shiftLines(r+1,-1);g.append(del)}}
       b.append(g);continue}
-    const cell=document.createElement("div");cell.className="cell"+(dIdx>4?" we":"");cell.dataset.day=dIdx;cell.dataset.line=r;
+    const cell=document.createElement("div");cell.className="cell"+(dIdx>4?" we":"")+(half?" half":"");cell.dataset.day=dIdx;cell.dataset.line=r;
     cards.filter(c=>c.day===dIdx&&c.line===r).sort((a,b)=>a.order-b.order).forEach(c=>{const el=cardEl(c);if(pending.has(c.id)){el.classList.add("chg");el.title+="\n(changement proposé)"}cell.append(el)});
     props.filter(c=>c.day===dIdx&&c.line===r).sort((a,b)=>a.order-b.order).forEach(p=>cell.append(cardEl(p,true)));
     b.append(cell);
@@ -367,7 +384,7 @@ function render(){
 
 function cardEl(c,isProp){
   const e=document.createElement("div");e.className="card"+(c.id===selected?" sel":"")+(isDark(c.color)?" dark":"");e.style.setProperty("--c",hex(c.color));
-  e.dataset.id=c.id;e.title=c.title+(c.desc?"\n"+c.desc:"");if(c.h)e.style.setProperty("--h",c.h+"px");
+  e.dataset.id=c.id;e.title=c.title+(c.desc?"\n"+c.desc:"");if(c.h){e.style.setProperty("--h",c.h+"px");e.classList.add("tall")}
   const t=document.createElement("div");t.className="t";t.textContent=c.title;
   const d=document.createElement("div");d.className="d";d.textContent=c.desc||"";
   if(isProp){e.classList.add("prop");e.dataset.p="1";const w=document.createElement("div");w.className="who";w.textContent=(c.target?"Changement proposé":"Proposé")+(c.author?" par "+c.author:"");e.title="En attente de confirmation\n"+e.title;e.append(t,w,d);return e}
@@ -598,6 +615,29 @@ $("cGo").onclick=async()=>{
   toast(done?"Copié vers "+done+" semaine(s)"+(skipped?", "+skipped+" déjà remplie(s) laissée(s) telle(s) quelle(s)":""):"Rien copié : les semaines étaient déjà remplies",!!done,null);
 };
 
+/* ---------- import ---------- */
+let impData=null,impEx=[];
+$("impBtn").onclick=()=>{$("impFile").value="";$("impFile").click()};
+$("impFile").onchange=async()=>{
+  const f=$("impFile").files[0];if(!f)return;
+  try{const j=JSON.parse(await f.text());const wk=String(j.semaine||"");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(wk)||!Array.isArray(j.cases))throw 0;
+    impData={week:ymd(monday(parse(wk))),cases:j.cases.filter(c=>c&&typeof c.title==="string"&&c.day>=0&&c.day<7&&c.line>=0).map(c=>({day:+c.day,line:+c.line,order:+c.order||1,title:c.title.slice(0,60),desc:String(c.desc||"").slice(0,300),color:String(c.color||"gris"),h:c.h?+c.h:null}))};
+  }catch(e){toast("Ce fichier n'est pas un fichier de semaine valide.");return}
+  try{const s=await col(impData.week).get();impEx=s.docs.map(d=>({id:d.id,...d.data()}))}catch(e){impEx=[]}
+  $("impMsg").textContent=impData.cases.length+" case(s) pour la semaine "+isoWeek(parse(impData.week))+" (à partir du "+parse(impData.week).toLocaleDateString("fr-BE")+"). "+(impEx.length?"Cette semaine contient déjà "+impEx.length+" case(s).":"Cette semaine est vide.");
+  $("impAdd").hidden=!impEx.length;$("impRep").textContent=impEx.length?"Remplacer la semaine":"Importer";
+  $("dlgImp").showModal();
+};
+async function doImport(replace){
+  $("dlgImp").close();const wk=impData.week;const off=replace?0:impEx.reduce((a,c)=>Math.max(a,c.line+2),0);
+  const ops=(replace?impEx.map(c=>({id:c.id,week:wk,before:{...c},after:null})):[]).concat(impData.cases.map(c=>{const n={...c,id:uid(),line:c.line+off};return{id:n.id,week:wk,before:null,after:n}}));
+  toast("Import en cours…");await apply(ops,true,"Import de la semaine "+isoWeek(parse(wk))+(replace?" (remplacement)":""));
+  if(week!==wk){week=wk;try{history.replaceState(null,"","#"+week)}catch(e){}if(view==="week")subscribe()}
+  toast(impData.cases.length+" case(s) importée(s)",true);
+}
+$("impRep").onclick=()=>doImport(!!impEx.length);$("impAdd").onclick=()=>doImport(false);$("impNo").onclick=()=>$("dlgImp").close();
+
 /* ---------- vue mois ---------- */
 function monthWeeks(){const a=parse(monthAnchor);const last=new Date(a.getFullYear(),a.getMonth()+1,0);const ws=[];for(let m=monday(a);m<=last;m=addDays(m,7))ws.push(ymd(m));return ws}
 function subscribeMonth(){
@@ -682,7 +722,7 @@ function setMode(){
   else if(canWrite){m.textContent="Mode modification";m.className="badge ok"}
   else{m.textContent=preview?"Aperçu lecteur : propositions":"Lecture seule · propositions possibles";m.className="badge prop"}
   $("copyWeek").hidden=!canWrite;$("undo").hidden=!canWrite;$("help").hidden=!canWrite;$("helpP").hidden=!canPropose();
-  $("preview").hidden=!isEditor;$("logBtn").hidden=!isEditor;
+  $("preview").hidden=!isEditor;$("logBtn").hidden=!isEditor;$("impBtn").hidden=!canWrite||view==="month";
   if(view==="month"){$("copyWeek").hidden=true;$("undo").hidden=true;$("help").hidden=true;$("helpP").hidden=true}$("preview").textContent=preview?"Revenir en modification":"Aperçu lecteur";
 }
 let toastT=null;
