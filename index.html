@@ -194,7 +194,7 @@ dialog.wide{width:min(980px,96vw)}
     <label for="fTitle">Titre (ouvrier ou équipe)</label>
     <input id="fTitle" autocomplete="off" required maxlength="60">
     <label for="fDesc">Description (chantier, absence…)</label>
-    <textarea id="fDesc" maxlength="300"></textarea>
+    <textarea id="fDesc" maxlength="1000"></textarea>
     <label>Couleur</label>
     <div class="sw" id="sw"></div>
     <fieldset class="multi" id="multi">
@@ -231,7 +231,7 @@ dialog.wide{width:min(980px,96vw)}
 </dialog>
 
 <dialog id="dlgImp">
-  <h2>Importer une semaine</h2>
+  <h2>Importer un planning</h2>
   <p id="impMsg"></p>
   <div class="row">
     <button class="main" id="impRep">Remplacer la semaine</button>
@@ -667,23 +667,29 @@ let impData=null,impEx=[];
 $("impBtn").onclick=()=>{$("impFile").value="";$("impFile").click()};
 $("impFile").onchange=async()=>{
   const f=$("impFile").files[0];if(!f)return;
-  try{const j=JSON.parse(await f.text());const wk=String(j.semaine||"");
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(wk)||!Array.isArray(j.cases))throw 0;
-    impData={week:ymd(monday(parse(wk))),cases:j.cases.filter(c=>c&&typeof c.title==="string"&&c.day>=0&&c.day<7&&c.line>=0).map(c=>({day:+c.day,line:+c.line,order:+c.order||1,title:c.title.slice(0,60),desc:String(c.desc||"").slice(0,300),color:String(c.color||"gris"),h:c.h?+c.h:null}))};
-  }catch(e){toast("Ce fichier n'est pas un fichier de semaine valide.");return}
-  try{const s=await col(impData.week).get();impEx=s.docs.map(d=>({id:d.id,...d.data()}))}catch(e){impEx=[]}
-  $("impMsg").textContent=impData.cases.length+" case(s) pour la semaine "+isoWeek(parse(impData.week))+" (à partir du "+parse(impData.week).toLocaleDateString("fr-BE")+"). "+(impEx.length?"Cette semaine contient déjà "+impEx.length+" case(s).":"Cette semaine est vide.");
-  $("impAdd").hidden=!impEx.length;$("impRep").textContent=impEx.length?"Remplacer la semaine":"Importer";
+  const norm=j=>{const wk=String(j&&j.semaine||"");if(!/^\d{4}-\d{2}-\d{2}$/.test(wk)||!Array.isArray(j.cases))throw 0;
+    return{week:ymd(monday(parse(wk))),cases:j.cases.filter(c=>c&&typeof c.title==="string"&&c.day>=0&&c.day<7&&c.line>=0).map(c=>({day:+c.day,line:+c.line,order:+c.order||1,title:c.title.slice(0,60),desc:String(c.desc||"").slice(0,1000),color:String(c.color||"gris"),h:c.h?+c.h:null}))}};
+  try{const j=JSON.parse(await f.text());const arr=Array.isArray(j)?j:Array.isArray(j.semaines)?j.semaines:[j];if(!arr.length)throw 0;impData=arr.map(norm)}
+  catch(e){toast("Ce fichier n'est pas un fichier de semaine valide.");return}
+  for(const w of impData){try{const s=await col(w.week).get();w.ex=s.docs.map(d=>({id:d.id,...d.data()}))}catch(e){w.ex=[]}}
+  const full=impData.filter(w=>w.ex.length),tot=impData.reduce((a,w)=>a+w.cases.length,0);
+  const lab=w=>"semaine "+isoWeek(parse(w.week))+" (du "+parse(w.week).toLocaleDateString("fr-BE")+")";
+  $("impMsg").textContent=impData.length===1
+    ?impData[0].cases.length+" case(s) pour la "+lab(impData[0])+". "+(full.length?"Cette semaine contient déjà "+full[0].ex.length+" case(s).":"Cette semaine est vide.")
+    :impData.length+" semaines, "+tot+" cases au total : "+impData.map(w=>lab(w)+" "+w.cases.length).join(", ")+". "+(full.length?"Déjà remplies : "+full.map(w=>"semaine "+isoWeek(parse(w.week))+" ("+w.ex.length+" cases)").join(", ")+".":"Toutes ces semaines sont vides.");
+  $("impAdd").hidden=!full.length;$("impRep").textContent=full.length?(impData.length>1?"Remplacer ces semaines":"Remplacer la semaine"):"Importer";
   $("dlgImp").showModal();
 };
 async function doImport(replace){
-  $("dlgImp").close();const wk=impData.week;const off=replace?0:impEx.reduce((a,c)=>Math.max(a,c.line+2),0);
-  const ops=(replace?impEx.map(c=>({id:c.id,week:wk,before:{...c},after:null})):[]).concat(impData.cases.map(c=>{const n={...c,id:uid(),line:c.line+off};return{id:n.id,week:wk,before:null,after:n}}));
-  toast("Import en cours…");await apply(ops,true,"Import de la semaine "+isoWeek(parse(wk))+(replace?" (remplacement)":""));
+  $("dlgImp").close();toast("Import en cours…");let n=0;
+  for(const w of impData){const wk=w.week;const off=replace?0:w.ex.reduce((a,c)=>Math.max(a,c.line+2),0);
+    const ops=(replace?w.ex.map(c=>({id:c.id,week:wk,before:{...c},after:null})):[]).concat(w.cases.map(c=>{const x={...c,id:uid(),line:c.line+off};return{id:x.id,week:wk,before:null,after:x}}));
+    await apply(ops,true,"Import de la semaine "+isoWeek(parse(wk))+(replace&&w.ex.length?" (remplacement)":""));n+=w.cases.length}
+  const wk=impData[0].week;
   if(week!==wk){week=wk;try{history.replaceState(null,"","#"+week)}catch(e){}if(view==="week")subscribe()}
-  toast(impData.cases.length+" case(s) importée(s)",true);
+  toast(n+" case(s) importée(s)"+(impData.length>1?" sur "+impData.length+" semaines":""),true);
 }
-$("impRep").onclick=()=>doImport(!!impEx.length);$("impAdd").onclick=()=>doImport(false);$("impNo").onclick=()=>$("dlgImp").close();
+$("impRep").onclick=()=>doImport(impData.some(w=>w.ex.length));$("impAdd").onclick=()=>doImport(false);$("impNo").onclick=()=>$("dlgImp").close();
 
 /* ---------- vue mois ---------- */
 function monthWeeks(){const a=parse(monthAnchor);const last=new Date(a.getFullYear(),a.getMonth()+1,0);const ws=[];for(let m=monday(a);m<=last;m=addDays(m,7))ws.push(ymd(m));return ws}
