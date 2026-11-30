@@ -1,5 +1,6 @@
 <!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#10223a"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Planning"><meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Planning des équipes</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -140,6 +141,27 @@ dialog.wide{width:min(980px,96vw)}
 .logwrap td:first-child{white-space:nowrap;color:var(--mute)}
 .state{padding:40px 0;color:var(--mute);text-align:center;grid-column:1/-1}
 @media(max-width:600px){.wk strong{min-width:0}.help{display:none}}
+.board.dayv{grid-template-columns:minmax(0,1fr);min-width:0;border-left:0}
+.dtabs{position:sticky;top:0;z-index:3;background:var(--bg);display:flex;gap:4px;padding:6px 0 8px;border-bottom:2px solid var(--ink)}
+.dtabs button{flex:1;min-width:0;padding:4px 0;display:flex;flex-direction:column;align-items:center;line-height:1.15;min-height:46px}
+.dtabs button small{font-size:11px;color:var(--mute)}
+.dtabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dtabs button[aria-pressed=true] small{color:inherit;opacity:.8}
+.dtabs button.today:not([aria-pressed=true]){border-color:var(--sky);color:var(--sky)}
+.dayv .cell{border-left:1px solid var(--line)}
+.dayv .card{touch-action:auto;flex:1 1 90px;height:auto;min-height:var(--h,52px)}
+.dayv .card .t{font-size:15px}.dayv .card .d{font-size:14px;white-space:pre-wrap!important}
+@media(max-width:700px){
+ .top{gap:8px 10px;padding-block:10px 8px}
+ h1{font-size:22px;width:100%}
+ #impBtn,#logBtn,#preview,#copyWeek,#undo{display:none!important}
+ .wk strong{font-size:15px}
+ .wrap{padding-left:max(10px,env(safe-area-inset-left,0px));padding-right:max(10px,env(safe-area-inset-right,0px))}
+ .board.month{min-width:0;grid-template-columns:repeat(7,minmax(0,1fr))}
+ .board.month .dh{padding:6px 2px}.board.month .dh b{font-size:12px}
+ .mday{min-height:64px;padding:2px}.mday .n small{display:none}
+ .chip{font-size:9px;padding:0 2px}
+}
 </style>
 </head><body>
 
@@ -350,9 +372,13 @@ function label(){
   $("wkLabel").append(sm);
 }
 
+const mobQ=matchMedia("(max-width:700px)");let mDay=null;
+mobQ.addEventListener?.("change",()=>render());
 function render(){
   if(view==="month")return renderMonth();
   label();$("board").classList.remove("month");
+  if(mobQ.matches)return renderDay();
+  $("board").classList.remove("dayv");
   document.body.classList.toggle("edit",canWrite);document.body.classList.toggle("pmode",!!db);
   const b=$("board");b.innerHTML="";
   const m=parse(week),todayS=ymd(new Date());
@@ -382,6 +408,26 @@ function render(){
   }
 }
 
+function renderDay(){
+  document.body.classList.toggle("edit",canWrite);document.body.classList.toggle("pmode",!!db);
+  const b=$("board");b.innerHTML="";b.classList.add("dayv");
+  const m=parse(week),todayS=ymd(new Date());
+  if(mDay===null){const ti=DAYS.findIndex((_,i)=>ymd(addDays(m,i))===todayS);mDay=ti>=0?ti:0}
+  const tabs=document.createElement("div");tabs.className="dtabs";
+  DAYS.forEach((n,i)=>{const d=addDays(m,i);const bt=document.createElement("button");bt.setAttribute("aria-pressed",i===mDay);if(ymd(d)===todayS)bt.className="today";
+    bt.append(n.slice(0,3));const sm=document.createElement("small");sm.textContent=d.getDate();bt.append(sm);bt.onclick=()=>{mDay=i;render()};tabs.append(bt)});
+  b.append(tabs);
+  if(loading||failed){const s=document.createElement("div");s.className="state";s.textContent=failed?"Le planning n'a pas pu être chargé. Réessayez dans un instant.":"Chargement du planning…";b.append(s);return}
+  const dayCards=cards.filter(c=>c.day===mDay),dayProps=props.filter(c=>c.day===mDay);
+  const lines=[...new Set(dayCards.concat(dayProps).map(c=>c.line))].sort((a,b)=>a-b);
+  if(!lines.length){const s=document.createElement("div");s.className="state";s.textContent="Rien de prévu ce jour-là.";b.append(s)}
+  const pending=new Set(props.map(p=>p.target).filter(Boolean));
+  lines.forEach((r,i)=>{if(i&&r>lines[i-1]+1){const sp=document.createElement("div");sp.className="cell half";b.append(sp)}
+    const cell=document.createElement("div");cell.className="cell";cell.dataset.day=mDay;cell.dataset.line=r;
+    dayCards.filter(c=>c.line===r).sort((a,b)=>a.order-b.order).forEach(c=>{const el=cardEl(c);if(pending.has(c.id))el.classList.add("chg");cell.append(el)});
+    dayProps.filter(c=>c.line===r).sort((a,b)=>a.order-b.order).forEach(p=>cell.append(cardEl(p,true)));
+    b.append(cell)});
+}
 function cardEl(c,isProp){
   const e=document.createElement("div");e.className="card"+(c.id===selected?" sel":"")+(isDark(c.color)?" dark":"");e.style.setProperty("--c",hex(c.color));
   e.dataset.id=c.id;e.title=c.title+(c.desc?"\n"+c.desc:"");if(c.h){e.style.setProperty("--h",c.h+"px");e.classList.add("tall")}
@@ -492,7 +538,7 @@ $("board").addEventListener("dblclick",e=>{
 
 /* ---------- drag & drop (mouse + touch) ---------- */
 let drag=null;let selected=null;
-const canDrag=el=>!el.dataset.p&&(canWrite||canPropose());
+const canDrag=el=>!el.dataset.p&&!mobQ.matches&&(canWrite||canPropose());
 document.addEventListener("pointerdown",e=>{if(!e.target.closest(".card")&&!e.target.closest("dialog")&&selected){selected=null;document.querySelectorAll(".card.sel").forEach(x=>x.classList.remove("sel"))}});
 addEventListener("keydown",e=>{if(!selected||!canWrite||document.querySelector("dialog[open]"))return;const c=cards.find(x=>x.id===selected);if(!c)return;
   if(e.key==="Delete"||e.key==="Backspace"){e.preventDefault();selected=null;apply([{id:c.id,before:{...c},after:null}]);toast("Case supprimée",true)}
@@ -648,7 +694,7 @@ function subscribeMonth(){
 function renderMonth(){
   label();const b=$("board");b.innerHTML="";b.classList.add("month");
   const a=parse(monthAnchor),todayS=ymd(new Date());
-  DAYS.forEach(n=>{const h=document.createElement("div");h.className="dh";const bb=document.createElement("b");bb.textContent=n;h.append(bb);b.append(h)});
+  DAYS.forEach(n=>{const h=document.createElement("div");h.className="dh";const bb=document.createElement("b");bb.textContent=mobQ.matches?n.slice(0,3):n;h.append(bb);b.append(h)});
   monthWeeks().forEach(w=>{const m=parse(w);const list=monthData[w];
     for(let i=0;i<7;i++){const d=addDays(m,i);const c=document.createElement("div");
       c.className="mday"+(i>4?" we":"")+(d.getMonth()!==a.getMonth()?" out":"")+(ymd(d)===todayS?" today":"");
@@ -707,7 +753,7 @@ function subscribe(){
   let lastC="";
   unsub=col(week).onSnapshot(s=>{if(week!==myWeek)return;clearTimeout(timer);const wasLoading=loading||failed;loading=false;failed=false;const nc=s.docs.map(d=>({id:d.id,...d.data()}));const k=JSON.stringify(nc);if(k===lastC&&!wasLoading)return;lastC=k;cards=nc;if(!drag)render()},()=>{clearTimeout(timer);failed=true;render()});
 }
-function go(n){week=ymd(addDays(parse(week),n));try{history.replaceState(null,"","#"+week)}catch(e){}subscribe()}
+function go(n){mDay=null;week=ymd(addDays(parse(week),n));try{history.replaceState(null,"","#"+week)}catch(e){}subscribe()}
 function goMonth(n){const a=parse(monthAnchor);monthAnchor=ymd(new Date(a.getFullYear(),a.getMonth()+n,1));subscribeMonth()}
 $("prev").onclick=()=>view==="month"?goMonth(-1):go(-7);$("next").onclick=()=>view==="month"?goMonth(1):go(7);
 $("today").onclick=()=>{const t=new Date();if(view==="month"){monthAnchor=ymd(new Date(t.getFullYear(),t.getMonth(),1));subscribeMonth();return}week=ymd(monday(t));try{history.replaceState(null,"","#"+week)}catch(e){}subscribe()};
@@ -742,4 +788,5 @@ setMode();render();
 }
 </script>
 
+<script>if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{})</script>
 </body></html>
