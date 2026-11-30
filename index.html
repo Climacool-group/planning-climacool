@@ -321,7 +321,7 @@ async function apply(ops,undoable=true){
 const clean=c=>({day:c.day,line:c.line,order:c.order,title:c.title,desc:c.desc||"",color:c.color,h:c.h||null,updatedAt:Date.now()});
 async function pwrite(p,del){
   try{const r=pcol(week).doc(p.id);if(del)await r.delete();else await r.set({...clean(p),target:p.target||"",author:p.author||""});return true}
-  catch(e){toast("La proposition n'a pas pu être enregistrée.");return false}
+  catch(e){toast(/404/.test(e&&e.message||"")?"Les propositions ne sont pas encore activées : la liste SharePoint « PlanningPropositions » n'existe pas encore.":"La proposition n'a pas pu être enregistrée.");return false}
 }
 async function undo(){
   const ops=undoStack.pop();$("undo").disabled=!undoStack.length;if(!ops)return;
