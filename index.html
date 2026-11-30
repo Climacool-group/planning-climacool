@@ -65,7 +65,7 @@ fieldset{border:0;padding:0;margin:0}
 .opt label{display:flex;align-items:center;gap:8px;font-weight:400;margin:6px 0}
 .multi[hidden]{display:none}
 .card.dark{--cardink:#fff}
-.card.prop{height:auto;min-height:var(--h,46px);border:2px dashed var(--ink);background:repeating-linear-gradient(135deg,var(--c) 0 7px,color-mix(in srgb,var(--c) 45%,#fff) 7px 14px);box-shadow:none}
+.card.prop{height:auto;min-height:var(--h,46px);border:2px dashed #10223a;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 55%,#fff) 0 7px,color-mix(in srgb,var(--c) 22%,#fff) 7px 14px);box-shadow:none;--cardink:#10223a}
 .card.prop .who{font-size:11px;font-weight:600;margin-top:1px;opacity:.85}
 .card.chg::after{content:"";position:absolute;top:3px;right:3px;width:11px;height:11px;border-radius:50%;background:var(--orange);border:2px solid #fff}
 .pmode .card.prop{cursor:pointer}
@@ -93,6 +93,46 @@ input:focus,textarea:focus{outline:2px solid var(--sky);border-color:transparent
 .danger{color:#c62828}
 .toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:99px;font-size:14px;z-index:60;display:flex;gap:12px;align-items:center}
 .toast button{min-height:0;padding:2px 8px;background:transparent;color:var(--bg);border-color:var(--bg)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:var(--soft)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.calw{position:relative}
+.calbtn svg{width:18px;height:18px;display:block;margin:auto}
+.cal{position:absolute;top:44px;left:50%;transform:translateX(-50%);z-index:40;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(10,20,35,.18);padding:10px;width:290px}
+.cal .ch{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.cal .ch b{font:600 15px Outfit,sans-serif}
+.cal .ch button{min-height:30px;width:30px;padding:0}
+.cal table{width:100%;border-collapse:collapse;font-size:13px;text-align:center}
+.cal th{font-weight:500;color:var(--mute);padding:3px 0;font-size:12px}
+.cal td{padding:1px}
+.cal td.wn{color:var(--mute);font-size:11px}
+.cal td button{min-height:0;width:32px;height:30px;padding:0;border:0;background:transparent;border-radius:6px;font-size:13px}
+.cal td button:hover{background:var(--soft)}
+.cal td button.out{color:var(--mute);opacity:.6}
+.cal td button.td{outline:2px solid var(--sky);outline-offset:-2px;font-weight:600}
+.cal tr.cur td{background:color-mix(in srgb,var(--sky) 16%,transparent)}
+.cal tr.cur td:first-child{border-radius:6px 0 0 6px}.cal tr.cur td:last-child{border-radius:0 6px 6px 0}
+.cal .cf{display:flex;justify-content:center;margin-top:6px}
+.board.month{grid-template-columns:repeat(5,minmax(120px,1fr)) repeat(2,minmax(80px,.6fr));min-width:820px}
+.mday{border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-height:110px;padding:4px;cursor:pointer;display:flex;flex-direction:column;gap:3px}
+.mday:hover{background:var(--soft)}
+.mday.we{background:var(--we)}
+.mday.out{opacity:.45}
+.mday .n{font:600 14px Outfit,sans-serif;display:flex;justify-content:space-between;align-items:baseline}
+.mday .n small{font:400 11px Inter;color:var(--mute)}
+.mday.today .n{color:var(--sky)}
+.chips{display:flex;flex-wrap:wrap;gap:2px}
+.chip{font-size:11px;line-height:1.35;padding:0 4px;border-radius:3px;background:var(--c);color:var(--cardink);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid color-mix(in srgb,var(--c) 70%,#000)}
+.chip.dark{--cardink:#fff}
+.mtag{font-size:11px;color:var(--mute)}
+dialog.wide{width:min(980px,96vw)}
+.logbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.logbar input{max-width:320px}
+.logwrap{max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.logwrap table{width:100%;border-collapse:collapse;font-size:13px}
+.logwrap th{position:sticky;top:0;background:var(--soft);text-align:left;padding:7px 8px;font-weight:600}
+.logwrap td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}
+.logwrap td:first-child{white-space:nowrap;color:var(--mute)}
 .state{padding:40px 0;color:var(--mute);text-align:center;grid-column:1/-1}
 @media(max-width:600px){.wk strong{min-width:0}.help{display:none}}
 </style>
@@ -102,13 +142,16 @@ input:focus,textarea:focus{outline:2px solid var(--sky);border-color:transparent
   <h1>Planning des équipes</h1>
   <div class="wk">
     <button class="ico" id="prev" aria-label="Semaine précédente">‹</button>
+    <span class="calw"><button class="ico calbtn" id="calBtn" aria-label="Calendrier" aria-expanded="false" title="Calendrier"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button><div class="cal" id="cal" hidden></div></span>
     <strong id="wkLabel">Semaine</strong>
     <button class="ico" id="next" aria-label="Semaine suivante">›</button>
-    <button id="today">Cette semaine</button>
+    <button id="today">Aujourd'hui</button>
   </div>
+  <div class="seg" role="group" aria-label="Affichage"><button id="vWeek" aria-pressed="true">Semaine</button><button id="vMonth" aria-pressed="false">Mois</button></div>
   <div class="sp"></div>
   <button id="undo" disabled title="Ctrl+Z">↶ Annuler</button>
   <button id="copyWeek" class="main">Copier la semaine…</button>
+  <button id="logBtn" hidden title="Historique de toutes les modifications">Historique</button>
   <button id="preview" hidden title="Voir le planning comme un employé qui ne peut que proposer">Aperçu lecteur</button>
   <span class="badge" id="mode">Chargement…</span>
 </header>
@@ -152,6 +195,12 @@ input:focus,textarea:focus{outline:2px solid var(--sky);border-color:transparent
   </div>
 </dialog>
 
+<dialog id="dlgLog" class="wide">
+  <h2>Historique des modifications</h2>
+  <div class="logbar"><input id="logQ" type="search" placeholder="Rechercher un nom, un chantier, une personne…" aria-label="Rechercher dans l'historique"><span class="sp"></span><span id="logInfo" class="mtag"></span><button id="logClose">Fermer</button></div>
+  <div class="logwrap"><table><thead><tr><th>Date</th><th>Par</th><th>Action</th><th>Détail</th></tr></thead><tbody id="logBody"></tbody></table></div>
+</dialog>
+
 <dialog id="dlgCopy">
   <h2>Copier la semaine</h2>
   <div class="inline"><label for="cWeeks" style="margin:0">Vers les</label><input id="cWeeks" type="number" min="1" max="26" value="1"><span>semaine(s) suivante(s)</span></div>
@@ -182,6 +231,7 @@ const CONFIG={
   sitePath:"/sites/Planning",          // site qui contient la liste
   listName:"PlanningCartes",           // nom de la liste
   proposalsListName:"PlanningPropositions", // liste des propositions
+  logListName:"PlanningHistorique",    // historique (ajout seulement)
   editorsGroupId:"0dd9aab3-e6c2-4dc1-a916-e9dc3f4cb800"// groupe autorisé à modifier
 };
 const SCOPES=["User.Read","Sites.ReadWrite.All","GroupMember.Read.All"];
@@ -200,7 +250,15 @@ async function graph(path,opt={}){
   return r.status===204?null:r.json();
 }
 let siteId=null;
-async function base(kind){if(!siteId){const s=await graph("/sites/"+CONFIG.siteHost+":"+CONFIG.sitePath+"?$select=id");siteId=s.id}return"/sites/"+siteId+"/lists/"+encodeURIComponent(kind==="proposals"?CONFIG.proposalsListName:CONFIG.listName)}
+async function base(kind){if(!siteId){const s=await graph("/sites/"+CONFIG.siteHost+":"+CONFIG.sitePath+"?$select=id");siteId=s.id}return"/sites/"+siteId+"/lists/"+encodeURIComponent(kind==="log"?CONFIG.logListName:kind==="proposals"?CONFIG.proposalsListName:CONFIG.listName)}
+const logColl={
+  async add(d){const b=await base("log");await graph(b+"/items",{method:"POST",body:JSON.stringify({fields:{Title:d.action,Details:d.detail||"",Semaine:d.week||"",Auteur:d.who||""}})})},
+  orderBy(){return logColl},limit(){return logColl},
+  async get(){const b=await base("log");const docs=[];let url=b+"/items?$expand=fields&$top=999";let pages=0;
+    while(url&&pages<20){const r=await graph(url);r.value.forEach(it=>{const f=it.fields||{};const who=(it.createdBy&&it.createdBy.user&&it.createdBy.user.displayName)||f.Auteur||"";
+      docs.push({id:it.id,data:()=>({at:Date.parse(it.createdDateTime),who,action:f.Title||"",detail:f.Details||"",week:f.Semaine||""})})});url=r["@odata.nextLink"]||null;pages++}
+    return{docs}}
+};
 const toCard=(f,kind)=>{const c={day:+f.Day,line:+f.Line,order:+f.Ordre,title:f.Title||"",desc:f.Description||"",color:f.Couleur||"gris",h:f.Hauteur?+f.Hauteur:null};if(kind==="proposals"){c.target=f.Cible||"";c.author=f.Auteur||""}return c};
 const toFields=(wk,key,d,kind)=>{const f={Title:d.title,Semaine:wk,Cle:key,Day:d.day,Line:d.line,Ordre:d.order,Description:d.desc||"",Couleur:d.color,Hauteur:d.h||0};if(kind==="proposals"){f.Cible=d.target||"";f.Auteur=d.author||""}return f};
 const itemIds={};// cle -> id SharePoint
@@ -215,7 +273,7 @@ setInterval(()=>Object.keys(listeners).forEach(refresh),20000);
 addEventListener("focus",()=>Object.keys(listeners).forEach(refresh));
 let pending={};
 function scheduleRefresh(wk){clearTimeout(pending[wk]);pending[wk]=setTimeout(()=>refresh(wk),400)}
-const m365db={collection(path){const[,wk,kind]=path.split("/");const lk=wk+"|"+kind;return{
+const m365db={collection(path){if(path==="log")return logColl;const[,wk,kind]=path.split("/");const lk=wk+"|"+kind;return{
   doc:key=>({
     async set(d){const b=await base(kind);if(!itemIds[key])await fetchWeek(wk,kind);
       if(itemIds[key])await graph(b+"/items/"+itemIds[key]+"/fields",{method:"PATCH",body:JSON.stringify(toFields(wk,key,d,kind))});
@@ -254,7 +312,8 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 let week=ymd(monday(new Date()));
 try{const h=location.hash.slice(1);if(/^\d{4}-\d{2}-\d{2}$/.test(h))week=ymd(monday(parse(h)))}catch(e){}
 let cards=[];let db=null;let canWrite=false;let unsub=null;let loading=true;let failed=false;
-let props=[];let unsubP=null;let isEditor=false;let preview=false;let me="";
+let props=[];let unsubP=null;let view="week";let monthAnchor=null;let monthData={};let monthUnsubs=[];
+const MNAMES=["Janvier","Février","Mars","Avril","Mai","Juin","Juillet","Août","Septembre","Octobre","Novembre","Décembre"];let isEditor=false;let preview=false;let me="";
 const canPropose=()=>!!db&&!canWrite;
 const undoStack=[];
 
@@ -262,6 +321,7 @@ const col=w=>db.collection("weeks/"+w+"/cards");
 const pcol=w=>db.collection("weeks/"+w+"/proposals");
 
 function label(){
+  if(view==="month"){const a=parse(monthAnchor);$("wkLabel").textContent=MNAMES[a.getMonth()]+" "+a.getFullYear();return}
   const m=parse(week),s=addDays(m,6);
   const a=m.getDate()+(m.getMonth()!==s.getMonth()?" "+MONTHS[m.getMonth()]:"");
   $("wkLabel").innerHTML="";
@@ -271,7 +331,8 @@ function label(){
 }
 
 function render(){
-  label();
+  if(view==="month")return renderMonth();
+  label();$("board").classList.remove("month");
   document.body.classList.toggle("edit",canWrite);document.body.classList.toggle("pmode",!!db);
   const b=$("board");b.innerHTML="";
   const m=parse(week),todayS=ymd(new Date());
@@ -311,20 +372,53 @@ function cardEl(c,isProp){
 
 /* ---------- writes ---------- */
 function snapshot(ids){return ids.map(id=>{const c=cards.find(x=>x.id===id);return{id,before:c?{...c}:null}})}
-async function apply(ops,undoable=true){
+async function apply(ops,undoable=true,lbl){
   if(!db||!canWrite)return;
+  logOps(ops,lbl);
   if(undoable){undoStack.push(ops.map(o=>({id:o.id,week:o.week||week,before:o.before})));if(undoStack.length>30)undoStack.shift();$("undo").disabled=false}
   try{
     for(let i=0;i<ops.length;i+=20)await Promise.all(ops.slice(i,i+20).map(o=>{const ref=col(o.week||week).doc(o.id);return o.after?ref.set(clean(o.after)):ref.delete()}));
   }catch(e){toast("Modification refusée : vous êtes en lecture seule.");canWrite=false;setMode();render()}
 }
 const clean=c=>({day:c.day,line:c.line,order:c.order,title:c.title,desc:c.desc||"",color:c.color,h:c.h||null,updatedAt:Date.now()});
-async function pwrite(p,del){
-  try{const r=pcol(week).doc(p.id);if(del)await r.delete();else await r.set({...clean(p),target:p.target||"",author:p.author||""});return true}
+/* ---------- historique ---------- */
+const dsc=c=>c.title+(c.desc?" ("+c.desc.replace(/\s+/g," ")+")":"")+", "+DAYS[c.day].toLowerCase();
+function addLog(action,detail,wk){if(!db)return;try{db.collection("log").add({at:Date.now(),who:me||"",action,detail:String(detail).slice(0,900),week:wk||week}).catch(()=>{})}catch(e){}}
+function logOps(ops,lbl){
+  const wk=ops[0]&&(ops[0].week||week);
+  if(lbl){addLog(lbl,ops.length+" case(s) concernée(s)"+(ops.length<=8?" : "+ops.map(o=>dsc(o.after||o.before)).join(" ; "):""),wk);return}
+  ops.slice(0,10).forEach(o=>{const b=o.before,a=o.after,w=o.week||week;
+    if(!b)addLog("Ajout",dsc(a)+" — semaine "+isoWeek(parse(w)),w);
+    else if(!a)addLog("Suppression",dsc(b)+" — semaine "+isoWeek(parse(w)),w);
+    else{const ch=[];if(b.day!==a.day)ch.push("jour "+DAYS[b.day].toLowerCase()+" → "+DAYS[a.day].toLowerCase());if(b.line!==a.line)ch.push("ligne "+(b.line+1)+" → "+(a.line+1));
+      if(b.title!==a.title)ch.push("titre « "+b.title+" » → « "+a.title+" »");if((b.desc||"")!==(a.desc||""))ch.push("description « "+(b.desc||"")+" » → « "+(a.desc||"")+" »");
+      if(b.color!==a.color)ch.push("couleur");if((b.h||null)!==(a.h||null))ch.push("hauteur");
+      if(!ch.length)ch.push("ordre dans la ligne");
+      addLog(b.day!==a.day||b.line!==a.line?"Déplacement":"Modification",b.title+" : "+ch.join(", ")+" — semaine "+isoWeek(parse(w)),w)}});
+}
+let logRows=[];
+async function openLog(){
+  $("logBody").innerHTML="";$("logInfo").textContent="Chargement…";$("dlgLog").showModal();
+  try{const s=await db.collection("log").orderBy("at","desc").limit(1000).get();logRows=s.docs.map(d=>d.data()).sort((a,b)=>b.at-a.at);drawLog()}
+  catch(e){$("logInfo").textContent="L'historique n'a pas pu être chargé."}
+}
+function drawLog(){
+  const q=$("logQ").value.trim().toLowerCase();const tb=$("logBody");tb.innerHTML="";
+  const rows=logRows.filter(r=>!q||[r.who,r.action,r.detail].join(" ").toLowerCase().includes(q));
+  rows.slice(0,500).forEach(r=>{const tr=document.createElement("tr");const d=new Date(r.at);
+    [d.toLocaleDateString("fr-BE")+" "+d.toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit"}),r.who||"?",r.action,r.detail].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.append(td)});tb.append(tr)});
+  $("logInfo").textContent=rows.length+" action(s)"+(rows.length>500?", 500 affichées":"");
+}
+$("logQ").addEventListener("input",drawLog);$("logClose").onclick=()=>$("dlgLog").close();$("logBtn").onclick=openLog;
+
+async function pwrite(p,del,act){
+  try{const r=pcol(week).doc(p.id);if(del)await r.delete();else await r.set({...clean(p),target:p.target||"",author:p.author||""});
+    if(act)addLog(act,dsc(p)+(p.author?" — proposé par "+p.author:"")+" — semaine "+isoWeek(parse(week)),week);return true}
   catch(e){toast(/404/.test(e&&e.message||"")?"Les propositions ne sont pas encore activées : la liste SharePoint « PlanningPropositions » n'existe pas encore.":"La proposition n'a pas pu être enregistrée.");return false}
 }
 async function undo(){
   const ops=undoStack.pop();$("undo").disabled=!undoStack.length;if(!ops)return;
+  addLog("Annulation","Retour en arrière sur "+ops.length+" case(s)",ops[0].week);
   for(let i=0;i<ops.length;i+=20)await Promise.allSettled(ops.slice(i,i+20).map(o=>{const ref=col(o.week).doc(o.id);return o.before?ref.set(clean(o.before)):ref.delete()}));
   toast("Action annulée");
 }
@@ -347,14 +441,14 @@ function openEdit(c,isNew,propose){
 $("form").addEventListener("submit",e=>{
   e.preventDefault();const title=$("fTitle").value.trim();if(!title)return;
   const after={...editing,title,desc:$("fDesc").value.trim(),color:pickColor};delete after.isNew;delete after.propose;
-  if(editing.propose){const p={...after,id:uid(),target:editing.isNew?"":editing.id,author:me};$("dlg").close();pwrite(p).then(ok=>ok&&toast("Proposition envoyée. Elle reste en pointillés jusqu'à sa confirmation."));return}
+  if(editing.propose){const p={...after,id:uid(),target:editing.isNew?"":editing.id,author:me};$("dlg").close();pwrite(p,false,p.target?"Proposition de changement":"Proposition de case").then(ok=>ok&&toast("Proposition envoyée. Elle reste en pointillés jusqu'à sa confirmation."));return}
   if(editing.isNew){
     const days=[...$("fDays").querySelectorAll("input:checked")].map(x=>+x.value);if(!days.length)days.push(editing.day);
     const nW=Math.min(26,Math.max(1,parseInt($("fWeeks").value)||1));const ops=[];
     for(let w=0;w<nW;w++){const wk=ymd(addDays(parse(week),7*w));
       for(const d of days){const inCell=w?[]:cards.filter(c=>c.day===d&&c.line===after.line);
         const n={...after,id:uid(),day:d,order:w?1e6+Date.now()%1e6:inCell.reduce((a,c)=>Math.max(a,c.order),0)+1};ops.push({id:n.id,week:wk,before:null,after:n})}}
-    apply(ops);$("dlg").close();if(ops.length>1)toast(ops.length+" cases ajoutées"+(nW>1?" sur "+nW+" semaines":""),true);return;
+    apply(ops,true,ops.length>1?"Ajout de « "+after.title+" » sur "+days.length+" jour(s) × "+nW+" semaine(s)":null);$("dlg").close();if(ops.length>1)toast(ops.length+" cases ajoutées"+(nW>1?" sur "+nW+" semaines":""),true);return;
   }
   const before=cards.find(x=>x.id===editing.id);
   apply([{id:after.id,before:before?{...before}:null,after}]);$("dlg").close();
@@ -432,7 +526,7 @@ function endDrag(e,d){
   const prev=t.idx>0?ord[t.idx-1]:null,next=t.idx<ord.length?ord[t.idx]:null;
   const order=prev==null&&next==null?1:prev==null?next-1:next==null?prev+1:(prev+next)/2;
   const day=+t.cell.dataset.day,line=+t.cell.dataset.line;
-  if(!canWrite){if(c.day===day&&c.line===line)return;const p={...c,id:uid(),day,line,order,target:c.id,author:me};pwrite(p).then(ok=>ok&&toast("Déplacement proposé. Il reste en pointillés jusqu'à sa confirmation."));return}
+  if(!canWrite){if(c.day===day&&c.line===line)return;const p={...c,id:uid(),day,line,order,target:c.id,author:me};pwrite(p,false,"Proposition de déplacement").then(ok=>ok&&toast("Déplacement proposé. Il reste en pointillés jusqu'à sa confirmation."));return}
   const copy=e.ctrlKey||e.metaKey||e.altKey;
   if(copy){const n={...c,id:uid(),day,line,order};apply([{id:n.id,before:null,after:n}]);toast("Case copiée")}
   else{if(c.day===day&&c.line===line&&c.order===order)return;const after={...c,day,line,order};
@@ -457,22 +551,22 @@ $("rClose").onclick=()=>$("dlgRev").close();
 $("rOk").onclick=async()=>{const p=reviewing;$("dlgRev").close();if(!p)return;
   const orig=p.target?cards.find(c=>c.id===p.target):null;
   const after={day:p.day,line:p.line,order:p.order,title:p.title,desc:p.desc,color:p.color,h:p.h,id:orig?orig.id:uid()};
-  await apply([{id:after.id,before:orig?{...orig}:null,after}]);await pwrite(p,true);toast("Proposition acceptée",true)};
-$("rNo").onclick=async()=>{const p=reviewing;$("dlgRev").close();if(p&&await pwrite(p,true))toast("Proposition refusée")};
-$("rDel").onclick=async()=>{const p=reviewing;$("dlgRev").close();if(p&&await pwrite(p,true))toast("Proposition retirée")};
+  await apply([{id:after.id,before:orig?{...orig}:null,after}],true,"Proposition acceptée"+(p.author?" (de "+p.author+")":""));await pwrite(p,true);toast("Proposition acceptée",true)};
+$("rNo").onclick=async()=>{const p=reviewing;$("dlgRev").close();if(p&&await pwrite(p,true,"Proposition refusée"))toast("Proposition refusée")};
+$("rDel").onclick=async()=>{const p=reviewing;$("dlgRev").close();if(p&&await pwrite(p,true,"Proposition retirée"))toast("Proposition retirée")};
 
 /* ---------- copy day / week ---------- */
 function shiftLines(from,by){
   const ops=cards.filter(c=>c.line>=from).map(c=>({id:c.id,before:{...c},after:{...c,line:c.line+by}}));
   props.filter(p=>p.line>=from).forEach(p=>pwrite({...p,line:p.line+by}));
-  if(!ops.length)return;cards=cards.map(c=>c.line>=from?{...c,line:c.line+by}:c);render();apply(ops);
+  if(!ops.length)return;cards=cards.map(c=>c.line>=from?{...c,line:c.line+by}:c);render();apply(ops,true,by>0?"Insertion d'une ligne vide (ligne "+(from+1)+")":"Suppression d'une ligne vide");
   toast(by>0?"Ligne vide insérée":"Ligne vide supprimée",true);
 }
 function copyDay(i){
   const src=cards.filter(c=>c.day===i);if(!src.length){toast(DAYS[i]+" est vide");return}
   const tgt=cards.filter(c=>c.day===i+1);
   const ops=tgt.map(c=>({id:c.id,before:{...c},after:null})).concat(src.map(c=>{const n={...c,id:uid(),day:i+1};return{id:n.id,before:null,after:n}}));
-  apply(ops);toast(DAYS[i]+" copié vers "+DAYS[i+1].toLowerCase()+(tgt.length?" (remplacé)":""),true);
+  apply(ops,true,"Copie de "+DAYS[i].toLowerCase()+" vers "+DAYS[i+1].toLowerCase());toast(DAYS[i]+" copié vers "+DAYS[i+1].toLowerCase()+(tgt.length?" (remplacé)":""),true);
 }
 $("copyWeek").onclick=()=>{
   if(!cards.length){toast("Cette semaine est vide");return}
@@ -493,10 +587,68 @@ $("cGo").onclick=async()=>{
     if(mode==="replace")ex.forEach(c=>ops.push({id:c.id,week:nw,before:{...c},after:null}));
     cards.forEach(c=>{const n={...c,id:uid(),line:c.line+off,desc:withDesc?c.desc:""};ops.push({id:n.id,week:nw,before:null,after:n})});done++;
   }
-  if(ops.length)await apply(ops);
+  if(ops.length)await apply(ops,true,"Copie de la semaine "+isoWeek(parse(week))+" vers "+done+" semaine(s)"+(withDesc?" avec chantiers":" (noms seulement)"));
   $("cGo").disabled=false;$("cGo").textContent="Copier";$("dlgCopy").close();
   toast(done?"Copié vers "+done+" semaine(s)"+(skipped?", "+skipped+" déjà remplie(s) laissée(s) telle(s) quelle(s)":""):"Rien copié : les semaines étaient déjà remplies",!!done,null);
 };
+
+/* ---------- vue mois ---------- */
+function monthWeeks(){const a=parse(monthAnchor);const last=new Date(a.getFullYear(),a.getMonth()+1,0);const ws=[];for(let m=monday(a);m<=last;m=addDays(m,7))ws.push(ymd(m));return ws}
+function subscribeMonth(){
+  monthUnsubs.forEach(u=>u());monthUnsubs=[];monthData={};renderMonth();if(!db)return;
+  const anchor=monthAnchor;
+  monthWeeks().forEach(w=>monthUnsubs.push(col(w).onSnapshot(s=>{if(monthAnchor!==anchor||view!=="month")return;monthData[w]=s.docs.map(d=>({id:d.id,...d.data()}));renderMonth()},()=>{})));
+}
+function renderMonth(){
+  label();const b=$("board");b.innerHTML="";b.classList.add("month");
+  const a=parse(monthAnchor),todayS=ymd(new Date());
+  DAYS.forEach(n=>{const h=document.createElement("div");h.className="dh";const bb=document.createElement("b");bb.textContent=n;h.append(bb);b.append(h)});
+  monthWeeks().forEach(w=>{const m=parse(w);const list=monthData[w];
+    for(let i=0;i<7;i++){const d=addDays(m,i);const c=document.createElement("div");
+      c.className="mday"+(i>4?" we":"")+(d.getMonth()!==a.getMonth()?" out":"")+(ymd(d)===todayS?" today":"");
+      c.title="Ouvrir la semaine "+isoWeek(d);c.onclick=()=>{view="week";week=w;try{history.replaceState(null,"","#"+week)}catch(e){}setView()};
+      const n=document.createElement("div");n.className="n";n.append(String(d.getDate()));
+      if(i===0){const sm=document.createElement("small");sm.textContent="S"+isoWeek(d);n.append(sm)}
+      c.append(n);
+      const ch=document.createElement("div");ch.className="chips";
+      if(!list){const t=document.createElement("span");t.className="mtag";t.textContent=db?"…":"";ch.append(t)}
+      else list.filter(x=>x.day===i).sort((x,y)=>x.line-y.line||x.order-y.order).forEach(x=>{const s=document.createElement("span");s.className="chip"+(isDark(x.color)?" dark":"");s.style.setProperty("--c",hex(x.color));s.textContent=x.title;s.title=x.title+(x.desc?" · "+x.desc:"");ch.append(s)});
+      c.append(ch);b.append(c)}});
+}
+function setView(){
+  $("vWeek").setAttribute("aria-pressed",view==="week");$("vMonth").setAttribute("aria-pressed",view==="month");
+  $("copyWeek").hidden=!canWrite||view==="month";$("undo").hidden=!canWrite||view==="month";
+  $("help").hidden=!canWrite||view==="month";$("helpP").hidden=!canPropose()||view==="month";
+  if(view==="month"){if(unsub){unsub();unsub=null}if(unsubP){unsubP();unsubP=null}subscribeMonth()}
+  else{monthUnsubs.forEach(u=>u());monthUnsubs=[];subscribe()}
+}
+$("vWeek").onclick=()=>{if(view!=="week"){view="week";setView()}};
+$("vMonth").onclick=()=>{if(view!=="month"){view="month";const m=parse(week);const t=addDays(m,3);monthAnchor=ymd(new Date(t.getFullYear(),t.getMonth(),1));setView()}};
+
+/* ---------- petit calendrier ---------- */
+let calMonth=null;
+function drawCal(){
+  const c=$("cal");c.innerHTML="";const a=parse(calMonth),todayS=ymd(new Date());
+  const hd=document.createElement("div");hd.className="ch";
+  const pb=document.createElement("button");pb.textContent="‹";pb.setAttribute("aria-label","Mois précédent");pb.onclick=()=>{calMonth=ymd(new Date(a.getFullYear(),a.getMonth()-1,1));drawCal()};
+  const nb=document.createElement("button");nb.textContent="›";nb.setAttribute("aria-label","Mois suivant");nb.onclick=()=>{calMonth=ymd(new Date(a.getFullYear(),a.getMonth()+1,1));drawCal()};
+  const t=document.createElement("b");t.textContent=MNAMES[a.getMonth()]+" "+a.getFullYear();hd.append(pb,t,nb);c.append(hd);
+  const tb=document.createElement("table");const th=document.createElement("tr");["S","Lu","Ma","Me","Je","Ve","Sa","Di"].forEach(x=>{const e=document.createElement("th");e.textContent=x;th.append(e)});tb.append(th);
+  const last=new Date(a.getFullYear(),a.getMonth()+1,0);
+  for(let m=monday(a);m<=last;m=addDays(m,7)){const tr=document.createElement("tr");if(view==="week"&&ymd(m)===week)tr.className="cur";
+    const wn=document.createElement("td");wn.className="wn";wn.textContent=isoWeek(m);tr.append(wn);
+    for(let i=0;i<7;i++){const d=addDays(m,i);const td=document.createElement("td");const bt=document.createElement("button");bt.textContent=d.getDate();
+      bt.className=(d.getMonth()!==a.getMonth()?"out ":"")+(ymd(d)===todayS?"td":"");bt.title=d.toLocaleDateString("fr-BE",{weekday:"long",day:"numeric",month:"long"});
+      bt.onclick=()=>{closeCal();if(view==="month"){monthAnchor=ymd(new Date(d.getFullYear(),d.getMonth(),1));subscribeMonth()}else{week=ymd(monday(d));try{history.replaceState(null,"","#"+week)}catch(e){}subscribe()}};
+      td.append(bt);tr.append(td)}
+    tb.append(tr)}
+  c.append(tb);
+  const f=document.createElement("div");f.className="cf";const tdb=document.createElement("button");tdb.textContent="Aujourd'hui";tdb.onclick=()=>{closeCal();$("today").click()};f.append(tdb);c.append(f);
+}
+function closeCal(){$("cal").hidden=true;$("calBtn").setAttribute("aria-expanded","false")}
+$("calBtn").onclick=e=>{e.stopPropagation();if(!$("cal").hidden){closeCal();return}const base=view==="month"?parse(monthAnchor):addDays(parse(week),3);calMonth=ymd(new Date(base.getFullYear(),base.getMonth(),1));drawCal();$("cal").hidden=false;$("calBtn").setAttribute("aria-expanded","true")};
+document.addEventListener("click",e=>{if(!$("cal").hidden&&!e.target.closest(".calw"))closeCal()});
+addEventListener("keydown",e=>{if(e.key==="Escape")closeCal()});
 
 /* ---------- navigation & data ---------- */
 function subscribe(){
@@ -508,8 +660,9 @@ function subscribe(){
   unsub=col(week).onSnapshot(s=>{if(week!==myWeek)return;clearTimeout(timer);loading=false;failed=false;cards=s.docs.map(d=>({id:d.id,...d.data()}));if(!drag)render()},()=>{clearTimeout(timer);failed=true;render()});
 }
 function go(n){week=ymd(addDays(parse(week),n));try{history.replaceState(null,"","#"+week)}catch(e){}subscribe()}
-$("prev").onclick=()=>go(-7);$("next").onclick=()=>go(7);
-$("today").onclick=()=>{week=ymd(monday(new Date()));try{history.replaceState(null,"","#"+week)}catch(e){}subscribe()};
+function goMonth(n){const a=parse(monthAnchor);monthAnchor=ymd(new Date(a.getFullYear(),a.getMonth()+n,1));subscribeMonth()}
+$("prev").onclick=()=>view==="month"?goMonth(-1):go(-7);$("next").onclick=()=>view==="month"?goMonth(1):go(7);
+$("today").onclick=()=>{const t=new Date();if(view==="month"){monthAnchor=ymd(new Date(t.getFullYear(),t.getMonth(),1));subscribeMonth();return}week=ymd(monday(t));try{history.replaceState(null,"","#"+week)}catch(e){}subscribe()};
 $("undo").onclick=undo;
 $("preview").onclick=()=>{preview=!preview;canWrite=isEditor&&!preview;selected=null;setMode();render()};
 addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key==="z"&&!$("dlg").open&&canWrite){e.preventDefault();undo()}});
@@ -521,7 +674,8 @@ function setMode(){
   else if(canWrite){m.textContent="Mode modification";m.className="badge ok"}
   else{m.textContent=preview?"Aperçu lecteur : propositions":"Lecture seule · propositions possibles";m.className="badge prop"}
   $("copyWeek").hidden=!canWrite;$("undo").hidden=!canWrite;$("help").hidden=!canWrite;$("helpP").hidden=!canPropose();
-  $("preview").hidden=!isEditor;$("preview").textContent=preview?"Revenir en modification":"Aperçu lecteur";
+  $("preview").hidden=!isEditor;$("logBtn").hidden=!isEditor;
+  if(view==="month"){$("copyWeek").hidden=true;$("undo").hidden=true;$("help").hidden=true;$("helpP").hidden=true}$("preview").textContent=preview?"Revenir en modification":"Aperçu lecteur";
 }
 let toastT=null;
 function toast(msg,withUndo,onOpen){
