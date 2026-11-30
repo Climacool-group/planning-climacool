@@ -128,6 +128,7 @@ input:focus,textarea:focus{outline:2px solid var(--sky);border-color:transparent
 dialog.wide{width:min(980px,96vw)}
 .logbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
 .logbar input{max-width:320px}
+.logbar select{font:15px Inter,sans-serif;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 .logwrap{max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
 .logwrap table{width:100%;border-collapse:collapse;font-size:13px}
 .logwrap th{position:sticky;top:0;background:var(--soft);text-align:left;padding:7px 8px;font-weight:600}
@@ -197,7 +198,7 @@ dialog.wide{width:min(980px,96vw)}
 
 <dialog id="dlgLog" class="wide">
   <h2>Historique des modifications</h2>
-  <div class="logbar"><input id="logQ" type="search" placeholder="Rechercher un nom, un chantier, une personne…" aria-label="Rechercher dans l'historique"><span class="sp"></span><span id="logInfo" class="mtag"></span><button id="logClose">Fermer</button></div>
+  <div class="logbar"><input id="logQ" type="search" placeholder="Rechercher un nom, un chantier, une personne…" aria-label="Rechercher dans l'historique"><select id="logP" aria-label="Période"><option value="7">7 derniers jours</option><option value="31" selected>30 derniers jours</option><option value="92">3 derniers mois</option><option value="366">12 derniers mois</option><option value="0">Tout</option></select><span class="sp"></span><span id="logInfo" class="mtag"></span><button id="logClose">Fermer</button></div>
   <div class="logwrap"><table><thead><tr><th>Date</th><th>Par</th><th>Action</th><th>Détail</th></tr></thead><tbody id="logBody"></tbody></table></div>
 </dialog>
 
@@ -243,8 +244,9 @@ async function token(){
   try{return(await msal.acquireTokenSilent({scopes:SCOPES,account:acc})).accessToken}
   catch(e){await msal.acquireTokenRedirect({scopes:SCOPES,account:acc});return new Promise(()=>{})}
 }
-async function graph(path,opt={}){
+async function graph(path,opt={},tries=0){
   const r=await fetch(path.startsWith("http")?path:GRAPH+path,{...opt,headers:{Authorization:"Bearer "+await token(),"Content-Type":"application/json",Prefer:"HonorNonIndexedQueriesWarningMayFailRandomly",...(opt.headers||{})}});
+  if((r.status===429||r.status===503)&&tries<5){const wait=Math.min(30,+(r.headers.get("Retry-After")||2))*1000;await new Promise(ok=>setTimeout(ok,wait));return graph(path,opt,tries+1)}
   if(r.status===403||r.status===401){const e=new Error("refusé");e.code="denied";throw e}
   if(!r.ok)throw new Error("Graph "+r.status);
   return r.status===204?null:r.json();
@@ -254,8 +256,10 @@ async function base(kind){if(!siteId){const s=await graph("/sites/"+CONFIG.siteH
 const logColl={
   async add(d){const b=await base("log");await graph(b+"/items",{method:"POST",body:JSON.stringify({fields:{Title:d.action,Details:d.detail||"",Semaine:d.week||"",Auteur:d.who||""}})})},
   orderBy(){return logColl},limit(){return logColl},
-  async get(){const b=await base("log");const docs=[];let url=b+"/items?$expand=fields&$top=999";let pages=0;
-    while(url&&pages<20){const r=await graph(url);r.value.forEach(it=>{const f=it.fields||{};const who=(it.createdBy&&it.createdBy.user&&it.createdBy.user.displayName)||f.Auteur||"";
+  _since:0,
+  where(f,op,v){return{...logColl,_since:v}},
+  async get(){const b=await base("log");const docs=[];let url=b+"/items?$expand=fields&$top=999"+(this._since?"&$filter=fields/Created ge '"+new Date(this._since).toISOString()+"'":"");let pages=0;
+    while(url&&pages<200){const r=await graph(url);r.value.forEach(it=>{const f=it.fields||{};const who=(it.createdBy&&it.createdBy.user&&it.createdBy.user.displayName)||f.Auteur||"";
       docs.push({id:it.id,data:()=>({at:Date.parse(it.createdDateTime),who,action:f.Title||"",detail:f.Details||"",week:f.Semaine||""})})});url=r["@odata.nextLink"]||null;pages++}
     return{docs}}
 };
@@ -269,8 +273,9 @@ async function fetchWeek(wk,kind){
 }
 const listeners={};
 async function refresh(lk){if(!listeners[lk])return;const[wk,kind]=lk.split("|");try{const s=await fetchWeek(wk,kind);(listeners[lk]||[]).forEach(f=>f.next(s))}catch(e){(listeners[lk]||[]).forEach(f=>f.err&&f.err(e))}}
-setInterval(()=>Object.keys(listeners).forEach(refresh),20000);
+setInterval(()=>{if(!document.hidden)Object.keys(listeners).forEach(refresh)},20000);
 addEventListener("focus",()=>Object.keys(listeners).forEach(refresh));
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)Object.keys(listeners).forEach(refresh)});
 let pending={};
 function scheduleRefresh(wk){clearTimeout(pending[wk]);pending[wk]=setTimeout(()=>refresh(wk),400)}
 const m365db={collection(path){if(path==="log")return logColl;const[,wk,kind]=path.split("/");const lk=wk+"|"+kind;return{
@@ -398,8 +403,9 @@ function logOps(ops,lbl){
 }
 let logRows=[];
 async function openLog(){
-  $("logBody").innerHTML="";$("logInfo").textContent="Chargement…";$("dlgLog").showModal();
-  try{const s=await db.collection("log").orderBy("at","desc").limit(1000).get();logRows=s.docs.map(d=>d.data()).sort((a,b)=>b.at-a.at);drawLog()}
+  $("logBody").innerHTML="";$("logInfo").textContent="Chargement…";if(!$("dlgLog").open)$("dlgLog").showModal();
+  const days=+$("logP").value;const since=days?Date.now()-days*864e5:0;
+  try{let q=db.collection("log");if(since)q=q.where("at",">=",since);const s=await q.orderBy("at","desc").limit(5000).get();logRows=s.docs.map(d=>d.data()).sort((a,b)=>b.at-a.at);drawLog()}
   catch(e){$("logInfo").textContent="L'historique n'a pas pu être chargé."}
 }
 function drawLog(){
@@ -409,7 +415,7 @@ function drawLog(){
     [d.toLocaleDateString("fr-BE")+" "+d.toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit"}),r.who||"?",r.action,r.detail].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.append(td)});tb.append(tr)});
   $("logInfo").textContent=rows.length+" action(s)"+(rows.length>500?", 500 affichées":"");
 }
-$("logQ").addEventListener("input",drawLog);$("logClose").onclick=()=>$("dlgLog").close();$("logBtn").onclick=openLog;
+$("logQ").addEventListener("input",drawLog);$("logP").addEventListener("change",openLog);$("logClose").onclick=()=>$("dlgLog").close();$("logBtn").onclick=openLog;
 
 async function pwrite(p,del,act){
   try{const r=pcol(week).doc(p.id);if(del)await r.delete();else await r.set({...clean(p),target:p.target||"",author:p.author||""});
@@ -656,8 +662,10 @@ function subscribe(){
   cards=[];props=[];loading=true;failed=false;render();
   if(!db){loading=false;render();return}
   const myWeek=week;const timer=setTimeout(()=>{if(loading&&week===myWeek){failed=true;render()}},10000);
-  unsubP=pcol(week).onSnapshot(s=>{if(week!==myWeek)return;props=s.docs.map(d=>({id:d.id,...d.data()}));if(!drag&&!loading)render()},()=>{});
-  unsub=col(week).onSnapshot(s=>{if(week!==myWeek)return;clearTimeout(timer);loading=false;failed=false;cards=s.docs.map(d=>({id:d.id,...d.data()}));if(!drag)render()},()=>{clearTimeout(timer);failed=true;render()});
+  let lastP="";
+  unsubP=pcol(week).onSnapshot(s=>{if(week!==myWeek)return;const np=s.docs.map(d=>({id:d.id,...d.data()}));const k=JSON.stringify(np);if(k===lastP)return;lastP=k;props=np;if(!drag&&!loading)render()},()=>{});
+  let lastC="";
+  unsub=col(week).onSnapshot(s=>{if(week!==myWeek)return;clearTimeout(timer);const wasLoading=loading||failed;loading=false;failed=false;const nc=s.docs.map(d=>({id:d.id,...d.data()}));const k=JSON.stringify(nc);if(k===lastC&&!wasLoading)return;lastC=k;cards=nc;if(!drag)render()},()=>{clearTimeout(timer);failed=true;render()});
 }
 function go(n){week=ymd(addDays(parse(week),n));try{history.replaceState(null,"","#"+week)}catch(e){}subscribe()}
 function goMonth(n){const a=parse(monthAnchor);monthAnchor=ymd(new Date(a.getFullYear(),a.getMonth()+n,1));subscribeMonth()}
