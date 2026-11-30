@@ -97,8 +97,12 @@ async function token(){
   catch(e){await msal.acquireTokenRedirect({scopes:SCOPES,account:acc,redirectStartPage:location.href});return new Promise(()=>{})}
 }
 async function graph(path,opt={},tries=0){
-  const r=await fetch(path.startsWith("http")?path:GRAPH+path,{...opt,headers:{Authorization:"Bearer "+await token(),"Content-Type":"application/json",Prefer:"HonorNonIndexedQueriesWarningMayFailRandomly",...(opt.headers||{})}});
-  if((r.status===429||r.status===503)&&tries<5){await new Promise(ok=>setTimeout(ok,Math.min(30,+(r.headers.get("Retry-After")||2))*1000));return graph(path,opt,tries+1)}
+  // Microsoft sature ou raté passager : on attend puis on réessaie
+  const again=async sec=>{await new Promise(ok=>setTimeout(ok,Math.min(30,sec)*1000));return graph(path,opt,tries+1)};let r;
+  try{r=await fetch(path.startsWith("http")?path:GRAPH+path,{...opt,headers:{Authorization:"Bearer "+await token(),"Content-Type":"application/json",Prefer:"HonorNonIndexedQueriesWarningMayFailRandomly",...(opt.headers||{})}})}
+  catch(e){if(tries<6)return again(Math.min(2**tries,16));throw e}
+  if((r.status===429||r.status===503)&&tries<8)return again(Math.max(+(r.headers.get("Retry-After")||0),Math.min(2**tries,16)));
+  if((r.status===500||r.status===502||r.status===504)&&tries<3)return again(2**tries);
   if(!r.ok){const e=new Error("Graph "+r.status);e.status=r.status;throw e}
   return r.json();
 }
@@ -129,17 +133,20 @@ function feries(y){// jours fériés belges
 
 /* ===== lecture du planning ===== */
 const norm=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-function splitNames(t){return String(t||"").split(/\s*(?:[,/+&;\n]|\bet\b)\s*/i).map(s=>s.trim().replace(/\s+/g," ")).filter(s=>s&&/[a-zà-ÿ]/i.test(s))}
+// « Arnaud ? » = Arnaud, « Dinox 2h » = Dinox ; une plaque (2-BGH-105) ou un mot comme « Férié » n'est pas un ouvrier
+const PLATE=/^\d-?[a-z]{3}-?\d{3}$/i;
+function splitNames(t){return String(t||"").split(/\s*(?:[,/+&;\n]|\bet\b)\s*/i).map(s=>s.trim().replace(/\s+/g," ").replace(/\s*\?+$/,"").replace(/\s+\d+\s*h(?:\d\d)?$/i,"").trim()).filter(s=>s&&/[a-zà-ÿ]/i.test(s)&&!PLATE.test(s)&&!kindOf(s))}
 const ABS=[["malade",/malad/i],["congé",/cong[eé]|vacance/i],["férié",/f[ée]ri[ée]/i],["récupération",/r[ée]cup/i],["chômage",/ch[oô]mage|intemp[ée]rie/i],["absent",/absen/i]];
 function kindOf(desc){for(const[k,re]of ABS)if(re.test(desc))return k;return null}
 async function loadPlanning(y,m){
   const first=new Date(y,m,1),last=new Date(y,m+1,0);const res={};// res[date][name]={abs:[],work:[],unsure:bool}
   const weeks=[];for(let w=monday(first);w<=last;w=addDays(w,7))weeks.push(w);
   const all=await Promise.all(weeks.map(w=>fetchWeek(ymd(w))));
+  const disp={};const nm=n=>disp[norm(n)]=disp[norm(n)]||n;// « Jean Marie » et « Jean-Marie » = la même personne
   all.forEach((cards,i)=>cards.forEach(c=>{
     const d=addDays(weeks[i],c.day);if(d<first||d>last)return;const ds=ymd(d);const k=kindOf(c.desc);
     const day=res[ds]=res[ds]||{};
-    splitNames(c.title).forEach(n=>{const e=day[n]=day[n]||{abs:[],work:[],unsure:false};
+    splitNames(c.title).map(nm).forEach(n=>{const e=day[n]=day[n]||{abs:[],work:[],unsure:false};
       if(k){if(!e.abs.includes(k))e.abs.push(k);if(/\?/.test(c.desc))e.unsure=c.desc.trim()}else e.work.push(c.desc.trim())})
   }));
   // le week-end, une case sans nom d'ouvrier connu en semaine n'est qu'une note : on l'ignore
@@ -212,9 +219,15 @@ function parseWorkbook(wb){
 /* ===== correspondance des noms ===== */
 let MAP={};try{MAP=JSON.parse(localStorage.getItem("salMap")||"{}")}catch(e){}
 const saveMap=()=>{try{localStorage.setItem("salMap",JSON.stringify(MAP))}catch(e){}};
+function lev(a,b){if(Math.abs(a.length-b.length)>1)return 2;const d=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){let p=d[0];d[0]=i;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t}}return d[b.length]}
+let FUZZY=new Set();// noms reliés « à peu près » (Mavrick ↔ Maverick) : à vérifier dans le tableau
 function guess(geo,names){
+  if(/^appli\b/i.test(norm(geo)))return null;// comptes « Appli … » : pas un ouvrier
   const g=norm(geo).split(" ");let best=null,score=0;
   names.forEach(n=>{const t=norm(n).split(" ");if(t.every(x=>g.includes(x))&&t.join("").length>score){best=n;score=t.join("").length}});
+  if(best)return best;
+  names.forEach(n=>{const t=norm(n).split(" ");if(t.every(x=>x.length>=4&&g.some(y=>lev(x,y)<=1))&&t.join("").length>score){best=n;score=t.join("").length}});
+  if(best)FUZZY.add(geo);
   return best;
 }
 
@@ -278,8 +291,8 @@ function render(){
   if(fd.length)html+="<p class='mute'>Jours fériés ce mois-ci : "+esc(listFr(fd.map(([d,n])=>dLabel(d)+" ("+n+")")))+".</p>";
   // 3. correspondance des noms
   if(KM){
-    html+="<details class='noprint'"+(geoNames.some(g=>!(g in MAP)&&!guess(g,names))?" open":"")+"><summary>Correspondance des noms Geodynamics ↔ planning</summary><p class='mute'>Vérifiez que chaque nom du fichier est relié au bon ouvrier. Votre choix est retenu sur cet ordinateur.</p><table><tr><th>Nom dans Geodynamics</th><th>Ouvrier du planning</th></tr>";
-    geoNames.forEach((g,i)=>{const cur=g in MAP?MAP[g]:guess(g,names);html+="<tr><td>"+esc(g)+"</td><td><select data-g='"+i+"'><option value=''>— ignorer —</option>"+names.map(n=>"<option"+(n===cur?" selected":"")+">"+esc(n)+"</option>").join("")+"</select></td></tr>"});
+    html+="<details class='noprint'"+(geoNames.some(g=>!(g in MAP)&&(!guess(g,names)||FUZZY.has(g)))?" open":"")+"><summary>Correspondance des noms Geodynamics ↔ planning</summary><p class='mute'>Vérifiez que chaque nom du fichier est relié au bon ouvrier. Votre choix est retenu sur cet ordinateur.</p><table><tr><th>Nom dans Geodynamics</th><th>Ouvrier du planning</th></tr>";
+    geoNames.forEach((g,i)=>{const cur=g in MAP?MAP[g]:guess(g,names);html+="<tr><td>"+esc(g)+(!(g in MAP)&&FUZZY.has(g)?" <span class='mute'>(nom proche, à vérifier)</span>":"")+"</td><td><select data-g='"+i+"'><option value=''>— ignorer —</option>"+names.map(n=>"<option"+(n===cur?" selected":"")+">"+esc(n)+"</option>").join("")+"</select></td></tr>"});
     html+="</table></details>";
     out.innerHTML=html;
     out.querySelectorAll("select[data-g]").forEach(s=>s.onchange=()=>{MAP[geoNames[+s.dataset.g]]=s.value;saveMap();render()});
@@ -305,7 +318,7 @@ function readFile(f){
     const cnt={};Object.values(km).forEach(o=>Object.keys(o).forEach(d=>{const k=d.slice(0,7);cnt[k]=(cnt[k]||0)+1}));
     const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0][0];
     if(top!==$("mois").value){$("mois").value=top;load()}else{$("status").textContent=$("status").textContent.replace(/ · fichier.*$|\.$/,"")+" · fichier Geodynamics : "+f.name+".";render()}
-  }catch(e){$("status").className="status err";$("status").textContent="Le fichier n'a pas pu être lu : "+e.message}};
+  }catch(e){$("status").className="status err";$("status").textContent="Le fichier « "+f.name+" » n'a pas pu être lu. Est-ce bien l'export Excel de Geodynamics ?"}};
   r.readAsArrayBuffer(f);
 }
 $("pick").onclick=()=>$("file").click();
