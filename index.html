@@ -45,8 +45,8 @@ button:disabled{opacity:.45;cursor:default}
 .cell.we{background:var(--we)}
 .gut{border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:2px 0;color:var(--mute);font-size:11px}
 .gut.corner{position:sticky;top:0;z-index:3;background:var(--bg);border-bottom:2px solid var(--ink);justify-content:flex-end}
-.gut button{min-height:0;width:22px;height:22px;padding:0;font-size:14px;line-height:1;border-radius:5px;opacity:0;transition:opacity .15s}
-.gut:hover button,.gut button:focus-visible{opacity:1}
+.gut button{min-height:0;width:22px;height:22px;padding:0;font-size:15px;font-weight:600;line-height:1;border-radius:5px;color:var(--ink)}
+.gut button:hover{background:var(--sky);border-color:var(--sky);color:#fff}
 .cell.over{background:color-mix(in srgb,var(--sky) 16%,transparent);outline:2px dashed var(--sky);outline-offset:-3px}
 .edit .cell:empty:hover{background:var(--soft);cursor:copy}
 .card{flex:1 1 64px;height:var(--h,46px);border-radius:5px;background:var(--c);color:var(--cardink);border:1px solid color-mix(in srgb,var(--c) 70%,#000);box-shadow:inset 0 14px 0 rgba(255,255,255,.28);padding:3px 6px;overflow:hidden;user-select:none;touch-action:none;position:relative}
@@ -66,7 +66,7 @@ fieldset{border:0;padding:0;margin:0}
 .multi[hidden]{display:none}
 .card.dark{--cardink:#fff}
 .card.ph{opacity:.25}
-.card.sel{outline:2px solid var(--ink);outline-offset:1px}
+.card.sel{outline:3px solid var(--ink);outline-offset:1px;box-shadow:inset 0 14px 0 rgba(255,255,255,.28),0 0 0 6px color-mix(in srgb,var(--sky) 35%,transparent)}
 .mark{flex:0 0 4px;align-self:stretch;background:var(--orange);border-radius:2px;min-height:46px}
 .ghost{position:fixed;pointer-events:none;z-index:50;opacity:.9;box-shadow:0 6px 18px rgba(0,0,0,.25);transform:rotate(-2deg)}
 .ghost.copy::after{content:"+ copie";position:absolute;right:4px;bottom:3px;font-size:11px;font-weight:600;background:#fff;color:#10223a;border-radius:4px;padding:0 4px}
@@ -104,7 +104,7 @@ input:focus,textarea:focus{outline:2px solid var(--sky);border-color:transparent
   <button id="copyWeek" class="main">Copier la semaine…</button>
   <span class="badge" id="mode">Chargement…</span>
 </header>
-<p class="help" id="help">Double-cliquez dans un espace vide pour ajouter un ouvrier (sur plusieurs jours ou semaines si besoin). Glissez une case pour la déplacer ; maintenez <b>Ctrl</b> en lâchant pour la copier. Les cases d'une même ligne d'un jour se mettent côte à côte (une équipe). Cliquez sur une case pour la modifier, tirez son bord du bas pour l'agrandir. Le « + » à gauche d'une ligne insère une ligne vide.</p>
+<p class="help" id="help">Double-cliquez dans un espace vide pour ajouter un ouvrier (sur plusieurs jours ou semaines si besoin). Glissez une case pour la déplacer ; maintenez <b>Ctrl</b> en lâchant pour la copier. Les cases d'une même ligne d'un jour se mettent côte à côte (une équipe). Cliquez sur une case pour la sélectionner (Suppr pour l'effacer), double-cliquez pour la modifier, tirez son bord du bas pour l'agrandir. Le « + » à gauche d'une ligne insère une ligne vide.</p>
 <main class="wrap"><div class="board" id="board"></div></main>
 
 <dialog id="dlg">
@@ -272,7 +272,7 @@ function render(){
 }
 
 function cardEl(c){
-  const e=document.createElement("div");e.className="card"+(isDark(c.color)?" dark":"");e.style.setProperty("--c",hex(c.color));
+  const e=document.createElement("div");e.className="card"+(c.id===selected?" sel":"")+(isDark(c.color)?" dark":"");e.style.setProperty("--c",hex(c.color));
   e.dataset.id=c.id;e.title=c.title+(c.desc?"\n"+c.desc:"");if(c.h)e.style.setProperty("--h",c.h+"px");
   const t=document.createElement("div");t.className="t";t.textContent=c.title;
   const d=document.createElement("div");d.className="d";d.textContent=c.desc||"";
@@ -329,14 +329,19 @@ $("fDel").onclick=()=>{const c=cards.find(x=>x.id===editing.id);apply([{id:c.id,
 $("fDup").onclick=()=>{const c=cards.find(x=>x.id===editing.id);const n={...c,id:uid(),order:c.order+.5};apply([{id:n.id,before:null,after:n}]);$("dlg").close()};
 
 $("board").addEventListener("dblclick",e=>{
-  if(!canWrite||e.target.closest(".card"))return;const cell=e.target.closest(".cell");if(!cell)return;
+  const ce=e.target.closest(".card");if(ce){const c=cards.find(x=>x.id===ce.dataset.id);if(c&&canWrite)openEdit(c,false);return}
+  if(!canWrite)return;const cell=e.target.closest(".cell");if(!cell)return;
   const day=+cell.dataset.day,line=+cell.dataset.line;
   const inCell=cards.filter(c=>c.day===day&&c.line===line);
   openEdit({id:uid(),day,line,order:inCell.reduce((a,c)=>Math.max(a,c.order),0)+1,title:"",desc:"",color:"vert"},true);
 });
 
 /* ---------- drag & drop (mouse + touch) ---------- */
-let drag=null;
+let drag=null;let selected=null;
+document.addEventListener("pointerdown",e=>{if(!e.target.closest(".card")&&!e.target.closest("dialog")&&selected){selected=null;document.querySelectorAll(".card.sel").forEach(x=>x.classList.remove("sel"))}});
+addEventListener("keydown",e=>{if(!selected||!canWrite||document.querySelector("dialog[open]"))return;const c=cards.find(x=>x.id===selected);if(!c)return;
+  if(e.key==="Delete"||e.key==="Backspace"){e.preventDefault();selected=null;apply([{id:c.id,before:{...c},after:null}]);toast("Case supprimée",true)}
+  else if(e.key==="Enter"){e.preventDefault();openEdit(c,false)}});
 $("board").addEventListener("pointerdown",e=>{
   const el=e.target.closest(".card");if(!el||e.button>0)return;
   if(canWrite&&e.target.classList.contains("rz")){e.preventDefault();drag={el,id:el.dataset.id,resize:true,y:e.clientY,h0:el.offsetHeight};el.setPointerCapture(e.pointerId);el.classList.add("rs");return}
@@ -352,7 +357,7 @@ $("board").addEventListener("pointermove",e=>{
 $("board").addEventListener("pointerup",e=>{
   if(!drag)return;const d=drag;drag=null;
   if(d.resize){d.el.classList.remove("rs");const c=cards.find(x=>x.id===d.id);if(c&&d.h&&d.h!==(c.h||46)){const after={...c,h:d.h===46?null:d.h};cards=cards.map(x=>x.id===c.id?after:x);apply([{id:c.id,before:{...c},after}])}return}
-  if(!d.moved){const c=cards.find(x=>x.id===d.id);if(c&&canWrite)openEdit(c,false);return}
+  if(!d.moved){selected=d.id;document.querySelectorAll(".card.sel").forEach(x=>x.classList.remove("sel"));d.el.classList.add("sel");return}
   endDrag(e,d);
 });
 $("board").addEventListener("pointercancel",()=>{if(drag&&drag.moved)cleanupDrag(drag);if(drag&&drag.resize)render();drag=null});
