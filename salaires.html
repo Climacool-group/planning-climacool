@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Salaires du mois</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e6eef8);--mute:light-dark(#5b6b80,#93a4ba);--line:light-dark(#dfe6ee,#1f3047);--soft:light-dark(#f3f7fb,#102035);--sky:#4fb3e8;--orange:#ff7a1a;--warn:light-dark(#b45309,#fbbf24);--ok:light-dark(#15803d,#4ade80)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:14px max(2vw,16px) 12px;border-bottom:1px solid var(--line)}
+h1{font:600 clamp(22px,2.4vw,30px)/1.05 Outfit,sans-serif;letter-spacing:-.02em;margin:0}
+h2{font:600 19px/1.2 Outfit,sans-serif;margin:28px 0 10px}
+a{color:inherit}
+button,.btn,select,input[type=month]{font:500 14px Inter,sans-serif;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:7px 12px;min-height:36px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+button:hover,.btn:hover{border-color:var(--sky)}
+button.main{background:var(--orange);border-color:var(--orange);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+.sp{flex:1}
+main{max-width:980px;padding:8px max(2vw,16px) 48px}
+.drop{margin-top:16px;border:2px dashed var(--line);border-radius:12px;padding:18px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.drop.over{border-color:var(--sky);background:var(--soft)}
+.drop p{margin:0;flex:1 1 260px}
+.mute{color:var(--mute)}
+.status{margin-top:12px;font-size:14px;color:var(--mute)}
+.status.err{color:var(--warn)}
+ul.rep{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+ul.rep li{padding:9px 2px;border-bottom:1px solid var(--line)}
+ul.rep li b{font-weight:600}
+.k{display:inline-block;min-width:4.5em;text-align:right;font-variant-numeric:tabular-nums;color:var(--mute);float:right;margin-left:12px}
+.warn li::before{content:"⚠ ";color:var(--warn)}
+.okmsg{color:var(--ok)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--mute)}
+td select{width:100%}
+details{margin-top:24px}
+summary{cursor:pointer;font-weight:600}
+@media print{.top button,.top a,.drop,details,.noprint{display:none!important}body{background:#fff;color:#000}}
+</style>
+</head><body>
+<div class="top">
+  <h1>Salaires du mois</h1>
+  <label class="mute">Mois <input type="month" id="mois"></label>
+  <span class="sp"></span>
+  <button id="copy" disabled>Copier le rapport</button>
+  <button id="print" disabled>Imprimer</button>
+  <a class="btn" href="./">← Retour au planning</a>
+</div>
+<main>
+  <div class="drop noprint" id="drop">
+    <p><b>Export Geodynamics (facultatif)</b><br><span class="mute">Déposez ici le fichier Excel des kilomètres du mois, ou cliquez sur « Choisir le fichier ». Il est lu sur cet ordinateur et n'est envoyé nulle part.</span></p>
+    <button id="pick">Choisir le fichier</button><input type="file" id="file" accept=".xls,.xlsx,.csv" hidden>
+  </div>
+  <div class="status" id="status" role="status">Connexion…</div>
+  <div id="out"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.38.3/lib/msal-browser.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+/* ===== connexion Microsoft 365 (mêmes réglages que le planning) ===== */
+const CONFIG={
+  clientId:"8c1ca95e-f05f-4b7b-8251-f42780ba2e36",
+  tenantId:"b1ffb3b5-5eaf-43f2-821a-76b940392862",
+  siteHost:"climacoolgroup.sharepoint.com",
+  sitePath:"/sites/Planning",
+  listName:"PlanningCartes",
+  editorsGroupId:"0dd9aab3-e6c2-4dc1-a916-e9dc3f4cb800"
+};
+const SCOPES=["User.Read","Sites.ReadWrite.All","GroupMember.Read.All"];
+const GRAPH="https://graph.microsoft.com/v1.0";
+const FOLDER=location.origin+location.pathname.replace(/[^/]*$/,"");// adresse du planning (déjà autorisée)
+const msal=new window.msal.PublicClientApplication({auth:{clientId:CONFIG.clientId,authority:"https://login.microsoftonline.com/"+CONFIG.tenantId,redirectUri:FOLDER,navigateToLoginRequestUrl:true},cache:{cacheLocation:"localStorage"}});
+async function token(){
+  const acc=msal.getAllAccounts()[0];
+  if(!acc){await msal.loginRedirect({scopes:SCOPES,redirectStartPage:location.href});return new Promise(()=>{})}
+  try{return(await msal.acquireTokenSilent({scopes:SCOPES,account:acc})).accessToken}
+  catch(e){await msal.acquireTokenRedirect({scopes:SCOPES,account:acc,redirectStartPage:location.href});return new Promise(()=>{})}
+}
+async function graph(path,opt={},tries=0){
+  const r=await fetch(path.startsWith("http")?path:GRAPH+path,{...opt,headers:{Authorization:"Bearer "+await token(),"Content-Type":"application/json",Prefer:"HonorNonIndexedQueriesWarningMayFailRandomly",...(opt.headers||{})}});
+  if((r.status===429||r.status===503)&&tries<5){await new Promise(ok=>setTimeout(ok,Math.min(30,+(r.headers.get("Retry-After")||2))*1000));return graph(path,opt,tries+1)}
+  if(!r.ok){const e=new Error("Graph "+r.status);e.status=r.status;throw e}
+  return r.json();
+}
+let listBase=null;
+async function fetchWeek(wk){
+  if(!listBase){const s=await graph("/sites/"+CONFIG.siteHost+":"+CONFIG.sitePath+"?$select=id");listBase="/sites/"+s.id+"/lists/"+encodeURIComponent(CONFIG.listName)}
+  let url=listBase+"/items?$expand=fields&$top=999&$filter=fields/Semaine eq '"+wk+"'";const out=[];
+  while(url){const r=await graph(url);r.value.forEach(it=>{const f=it.fields||{};out.push({day:+f.Day,line:+f.Line,title:f.Title||"",desc:f.Description||""})});url=r["@odata.nextLink"]||null}
+  return out;
+}
+
+/* ===== outils de dates ===== */
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,"0");
+const ymd=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const monday=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-((x.getDay()+6)%7));return x};
+const JOURS=["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"];
+const MOIS=["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
+const dLabel=s=>{const[y,m,d]=s.split("-").map(Number);const x=new Date(y,m-1,d);return JOURS[x.getDay()]+" "+pad(d)+"/"+pad(m)};
+function feries(y){// jours fériés belges
+  const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=(h+l-7*m+114)%31+1;
+  const p=new Date(y,mo-1,da);const L={};
+  L[ymd(addDays(p,1))]="lundi de Pâques";L[ymd(addDays(p,39))]="Ascension";L[ymd(addDays(p,50))]="lundi de Pentecôte";
+  [["01-01","Nouvel An"],["05-01","fête du Travail"],["07-21","fête nationale"],["08-15","Assomption"],["11-01","Toussaint"],["11-11","Armistice"],["12-25","Noël"]].forEach(([md,n])=>L[y+"-"+md]=n);
+  return L;
+}
+
+/* ===== lecture du planning ===== */
+const norm=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+function splitNames(t){return String(t||"").split(/\s*(?:[,/+&;\n]|\bet\b)\s*/i).map(s=>s.trim().replace(/\s+/g," ")).filter(s=>s&&/[a-zà-ÿ]/i.test(s))}
+const ABS=[["malade",/malad/i],["congé",/cong[eé]|vacance/i],["férié",/f[ée]ri[ée]/i],["récupération",/r[ée]cup/i],["chômage",/ch[oô]mage|intemp[ée]rie/i],["absent",/absen/i]];
+function kindOf(desc){for(const[k,re]of ABS)if(re.test(desc))return k;return null}
+async function loadPlanning(y,m){
+  const first=new Date(y,m,1),last=new Date(y,m+1,0);const res={};// res[date][name]={abs:[],work:[],unsure:bool}
+  const weeks=[];for(let w=monday(first);w<=last;w=addDays(w,7))weeks.push(w);
+  const all=await Promise.all(weeks.map(w=>fetchWeek(ymd(w))));
+  all.forEach((cards,i)=>cards.forEach(c=>{
+    const d=addDays(weeks[i],c.day);if(d<first||d>last)return;const ds=ymd(d);const k=kindOf(c.desc);
+    const day=res[ds]=res[ds]||{};
+    splitNames(c.title).forEach(n=>{const e=day[n]=day[n]||{abs:[],work:[],unsure:false};
+      if(k){if(!e.abs.includes(k))e.abs.push(k);if(/\?/.test(c.desc))e.unsure=c.desc.trim()}else e.work.push(c.desc.trim())})
+  }));
+  return res;
+}
+
+/* ===== lecture de l'export Geodynamics ===== */
+function toDate(v){
+  if(v instanceof Date&&!isNaN(v))return ymd(v);
+  if(typeof v==="number"&&v>30000&&v<80000){const d=new Date(Math.round((v-25569)*864e5));return d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1)+"-"+pad(d.getUTCDate())}
+  if(typeof v==="string"){let m=v.match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);if(m){let y=+m[3];if(y<100)y+=2000;return y+"-"+pad(+m[2])+"-"+pad(+m[1])}
+    m=v.match(/(\d{4})-(\d{2})-(\d{2})/);if(m)return m[1]+"-"+m[2]+"-"+m[3]}
+  return null;
+}
+function toNum(v){if(typeof v==="number")return v;if(typeof v!=="string")return NaN;const s=v.replace(/\s|km/gi,"").replace(",",".");return s===""?NaN:+s}
+const cellNum=v=>typeof v==="number"?v:toNum(v);
+function geoSheet(wb,test){for(const sn of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:""});for(let h=0;h<Math.min(rows.length,40);h++)if(test(rows[h].map(norm)))return{rows,h}}return null}
+function parseGeodynamics(wb){// export « Mobilité travail » de Geodynamics : un bloc par personne, une ligne par jour
+  const t=geoSheet(wb,hd=>hd.includes("km chauffeur")&&hd.includes("km passager"));if(!t)return null;
+  const{rows,h}=t,hd=rows[h].map(norm),grp=h>0?rows[h-1].map(norm):[];
+  const dc=hd.lastIndexOf("date"),jc=hd.indexOf("jour"),kc=hd.indexOf("km chauffeur"),kp=hd.indexOf("km passager"),st=hd.indexOf("debut travail"),
+    ec=grp.indexOf("erreur"),ap=grp.indexOf("absence payee"),an=grp.indexOf("absence non payee");
+  // lieu de début de journée (onglet « Work Details »)
+  const place={};const w=geoSheet(wb,hd=>hd.includes("nom pi")&&hd.includes("adresse"));
+  if(w){const wh=w.rows[w.h].map(norm),wd=wh.lastIndexOf("date"),pi=wh.indexOf("nom pi"),ad=wh.indexOf("adresse");
+    w.rows.slice(w.h+1).forEach(r=>{const d=toDate(r[wd]);if(d&&r[0])place[r[0]+"|"+d]=String(r[pi]||"").trim()||String(r[ad]||"").replace(/\s*\[.*\]$/,"").trim()})}
+  const out={};
+  for(let r=h+1;r<rows.length;r++){const row=rows[r];const n=String(row[0]||"").trim();
+    if(!n||/^(utilisateur|nom)$/i.test(n)||/^tota/i.test(String(row[jc]).trim())||/^tota/i.test(String(row[dc]).trim()))continue;
+    const d=toDate(row[dc]);if(!d)continue;
+    const km=(cellNum(row[kc])||0)+(cellNum(row[kp])||0);
+    const clock=st>=0&&cellNum(row[st])>0;
+    const err=ec>=0?String(row[ec]||"").trim():"";
+    const abs=[ap,an].filter(i=>i>=0).map(i=>row[i]).find(v=>typeof v==="string"&&v.trim())||"";
+    (out[n]=out[n]||{})[d]={km,clock:clock||km>0,err,abs:String(abs).trim(),place:place[n+"|"+d]||""};
+  }
+  // on oublie les comptes sans aucune activité du mois (comptes « Appli », personnes absentes du système)
+  Object.keys(out).forEach(n=>{if(!Object.values(out[n]).some(g=>g.clock||g.err||g.abs))delete out[n]});
+  return out;
+}
+function parseWorkbook(wb){
+  const g=parseGeodynamics(wb);if(g)return g;
+  const km={};const add=(name,date,k)=>{if(!name||!date||!(k>0))return;const o=km[name]=km[name]||{};const e=o[date]=o[date]||{km:0,clock:true,err:"",abs:"",place:""};e.km+=k};
+  let found=false;
+  wb.SheetNames.forEach(sn=>{
+    const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:""});
+    for(let h=0;h<Math.min(rows.length,40);h++){
+      const hd=rows[h].map(c=>norm(c));
+      const dateCols=rows[h].map((c,i)=>toDate(c)?i:-1).filter(i=>i>=0);
+      if(dateCols.length>=5){// une ligne par personne, une colonne par jour
+        const nc=rows[h].findIndex((c,i)=>!dateCols.includes(i));
+        for(let r=h+1;r<rows.length;r++){const n=String(rows[r][nc>=0?nc:0]||"").trim();if(!n||/^tota/i.test(n))continue;dateCols.forEach(i=>add(n,toDate(rows[h][i]),toNum(rows[r][i])))}
+        found=true;return;
+      }
+      const di=hd.findIndex(c=>/\b(date|jour|day|datum)\b/.test(c));
+      const ni=hd.findIndex(c=>/(chauffeur|conducteur|employe|personne|driver|utilisateur|ouvrier|technicien|collaborateur|nom|name|bestuurder)/.test(c));
+      const ki=hd.findIndex(c=>/(distance|kilomet|\bkm\b)/.test(c)&&!/(debut|fin|compteur|odometre|start|end|depart|arrivee|moyen)/.test(c));
+      if(di>=0&&ki>=0){
+        let last=ni<0?sn:"";
+        for(let r=h+1;r<rows.length;r++){const row=rows[r];if(ni>=0&&String(row[ni]).trim())last=String(row[ni]).trim();if(/^tota/i.test(String(row[di])))continue;add(last,toDate(row[di]),toNum(row[ki]))}
+        found=true;return;
+      }
+    }
+  });
+  return found?km:null;
+}
+
+/* ===== correspondance des noms ===== */
+let MAP={};try{MAP=JSON.parse(localStorage.getItem("salMap")||"{}")}catch(e){}
+const saveMap=()=>{try{localStorage.setItem("salMap",JSON.stringify(MAP))}catch(e){}};
+function guess(geo,names){
+  const g=norm(geo).split(" ");let best=null,score=0;
+  names.forEach(n=>{const t=norm(n).split(" ");if(t.every(x=>g.includes(x))&&t.join("").length>score){best=n;score=t.join("").length}});
+  return best;
+}
+
+/* ===== rapport ===== */
+let PLAN=null,KM=null,FILE="",TEXT="";
+const listFr=a=>a.length<2?a.join(""):a.slice(0,-1).join(", ")+" et "+a[a.length-1];
+function daysList(ds){// "03 et 04/11" ou "du 02 au 13/11" (les week-ends ne coupent pas une suite)
+  const t=s=>new Date(s+"T12:00");const runs=[];
+  ds.slice().sort().forEach(s=>{const r=runs[runs.length-1];const gap=r?Math.round((t(s)-t(r[r.length-1]))/864e5):0;
+    if(r&&(gap===1||(gap===3&&t(s).getDay()===1)))r.push(s);else runs.push([s])});
+  const dm=s=>s.slice(8,10)+"/"+s.slice(5,7);
+  const parts=[];runs.forEach(r=>{if(r.length>=3)parts.push("du "+r[0].slice(8,10)+" au "+dm(r[r.length-1]));else r.forEach(x=>parts.push(dm(x)))});
+  return listFr(parts);
+}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function render(){
+  const [y,m]=$("mois").value.split("-").map(Number);const out=$("out");const fer=feries(y);
+  const names=[...new Set(Object.values(PLAN).flatMap(o=>Object.keys(o)))].sort((a,b)=>a.localeCompare(b,"fr"));
+  const days=[];for(let d=new Date(y,m-1,1);d.getMonth()===m-1;d=addDays(d,1))days.push(ymd(d));
+  // km par nom du planning
+  let geoNames=KM?Object.keys(KM).sort((a,b)=>a.localeCompare(b,"fr")):[];
+  const kmOf={};geoNames.forEach(g=>{const n=g in MAP?MAP[g]:guess(g,names);if(!n)return;const o=kmOf[n]=kmOf[n]||{};
+    Object.entries(KM[g]).forEach(([d,r])=>{const e=o[d]=o[d]||{km:0,clock:false,err:"",abs:"",place:""};e.km+=r.km;e.clock=e.clock||r.clock;e.err=e.err||r.err;e.abs=e.abs||r.abs;e.place=e.place||r.place})});
+  const people=[...new Set([...names,...Object.keys(kmOf)])].sort((a,b)=>a.localeCompare(b,"fr"));
+  let html="",txt="Salaires — "+MOIS[m-1]+" "+y+"\n";
+  // 1. absences
+  html+="<h2>Malades, congés et absences selon le planning</h2><ul class='rep'>";txt+="\nABSENCES SELON LE PLANNING\n";
+  people.forEach(n=>{
+    const by={};let worked=0;days.forEach(d=>{const e=PLAN[d]&&PLAN[d][n];if(!e)return;e.abs.forEach(k=>(by[k]=by[k]||[]).push(d));if(e.work.length&&!e.abs.length)worked++});
+    const parts=Object.entries(by).map(([k,ds])=>k+(ds.length>1?" "+ds.length+" jours : ":" le ")+daysList(ds));
+    const tot=kmOf[n]?Math.round(Object.entries(kmOf[n]).filter(([d])=>d.startsWith($("mois").value)).reduce((s,[,r])=>s+r.km,0)):null;
+    const line=parts.length?parts.join(" ; "):"aucune absence";
+    html+="<li><b>"+esc(n)+"</b> : "+esc(line)+(tot!==null?"<span class='k'>"+tot+" km</span>":"")+"<br><span class='mute'>"+worked+" jour"+(worked>1?"s":"")+" sur chantier au planning</span></li>";
+    txt+="- "+n+" : "+line+(tot!==null?" — "+tot+" km":"")+"\n";
+  });
+  html+="</ul>";
+  // 2. vérifications
+  const msgs=[];
+  const noKm=KM?people.filter(n=>!kmOf[n]&&days.some(d=>PLAN[d]&&PLAN[d][n]&&!PLAN[d][n].abs.length)):[];// absent du fichier Geodynamics
+  const planTxt=e=>{if(!e)return"rien pour ce jour";if(e.abs.length)return e.abs.join(" / ");const w=[...new Set(e.work.filter(Boolean))];return w.length?"le chantier « "+w.join(" » et « ")+" »":"une journée de travail (chantier non précisé)"};
+  days.forEach(d=>{
+    const dt=new Date(d+"T12:00");const wd=dt.getDay()>0&&dt.getDay()<6;const dl=dLabel(d);
+    people.forEach(n=>{
+      const e=PLAN[d]&&PLAN[d][n];const g=KM&&kmOf[n]&&kmOf[n][d];const k=g?Math.round(g.km):0;const here=!!(g&&g.clock);
+      const where=g&&g.place?", à "+g.place:"";
+      if(e&&e.unsure)msgs.push(dl+", le planning indique « "+e.unsure+" » pour "+n+" : à confirmer.");
+      if(!KM||noKm.includes(n))return;
+      if(g&&g.err)msgs.push(dl+", erreur de pointage pour "+n+" dans Geodynamics (ligne rouge) : à vérifier. Le planning indique "+planTxt(e)+".");
+      else if(g&&g.abs&&e&&!e.abs.length)msgs.push(dl+", Geodynamics indique « "+g.abs+" » pour "+n+", alors que le planning indique "+planTxt(e)+".");
+      else if(e&&e.abs.length&&here)msgs.push(dl+", "+n+" a pointé dans Geodynamics ("+k+" km"+where+") alors que le planning indique "+e.abs.join(" / ")+".");
+      else if(e&&!e.abs.length&&!here&&!(g&&g.abs)&&!fer[d])msgs.push(dl+", pas de km trouvé pour "+n+", pourtant le planning indique "+planTxt(e)+".");
+      else if(!e&&here)msgs.push(dl+", "+n+" a pointé dans Geodynamics ("+k+" km"+where+") mais n'est pas dans le planning ce jour-là.");
+      else if(!e&&!here&&wd&&!fer[d]&&kmOf[n])msgs.push(dl+", ni planning ni pointage pour "+n+".");
+    });
+  });
+  noKm.forEach(n=>msgs.push(n+" n'a aucun pointage dans le fichier Geodynamics ce mois-ci, alors que le planning l'indique sur chantier (nom à relier plus bas ?)."));
+  html+="<h2>À vérifier</h2>";txt+="\nÀ VÉRIFIER\n";
+  if(!KM)html+="<p class='mute'>Déposez l'export Geodynamics ci-dessus pour comparer les kilomètres avec le planning.</p>";
+  if(msgs.length){html+="<ul class='rep warn'>"+msgs.map(s=>"<li>"+esc(s.charAt(0).toUpperCase()+s.slice(1))+"</li>").join("")+"</ul>";msgs.forEach(s=>txt+="- "+s.charAt(0).toUpperCase()+s.slice(1)+"\n")}
+  else if(KM){html+="<p class='okmsg'>Rien à signaler : Geodynamics correspond au planning.</p>";txt+="Rien à signaler.\n"}
+  const fd=Object.entries(fer).filter(([d])=>d.startsWith($("mois").value));
+  if(fd.length)html+="<p class='mute'>Jours fériés ce mois-ci : "+esc(listFr(fd.map(([d,n])=>dLabel(d)+" ("+n+")")))+".</p>";
+  // 3. correspondance des noms
+  if(KM){
+    html+="<details class='noprint'"+(geoNames.some(g=>!(g in MAP)&&!guess(g,names))?" open":"")+"><summary>Correspondance des noms Geodynamics ↔ planning</summary><p class='mute'>Vérifiez que chaque nom du fichier est relié au bon ouvrier. Votre choix est retenu sur cet ordinateur.</p><table><tr><th>Nom dans Geodynamics</th><th>Ouvrier du planning</th></tr>";
+    geoNames.forEach((g,i)=>{const cur=g in MAP?MAP[g]:guess(g,names);html+="<tr><td>"+esc(g)+"</td><td><select data-g='"+i+"'><option value=''>— ignorer —</option>"+names.map(n=>"<option"+(n===cur?" selected":"")+">"+esc(n)+"</option>").join("")+"</select></td></tr>"});
+    html+="</table></details>";
+    out.innerHTML=html;
+    out.querySelectorAll("select[data-g]").forEach(s=>s.onchange=()=>{MAP[geoNames[+s.dataset.g]]=s.value;saveMap();render()});
+  }else out.innerHTML=html;
+  TEXT=txt;$("copy").disabled=$("print").disabled=false;
+}
+async function load(){
+  const[y,m]=$("mois").value.split("-").map(Number);
+  $("status").className="status";$("status").textContent="Lecture du planning de "+MOIS[m-1]+" "+y+"…";$("out").innerHTML="";
+  try{PLAN=await loadPlanning(y,m-1)}catch(e){$("status").className="status err";$("status").textContent="Le planning n'a pas pu être lu ("+e.message+"). Réessayez dans un instant.";return}
+  $("status").textContent="Planning de "+MOIS[m-1]+" "+y+" lu"+(FILE?" · fichier Geodynamics : "+FILE:"")+".";
+  render();
+}
+function readFile(f){
+  if(!f)return;const r=new FileReader();
+  r.onload=()=>{try{
+    const wb=XLSX.read(new Uint8Array(r.result),{type:"array"});const km=parseWorkbook(wb);
+    if(!km||!Object.keys(km).length){$("status").className="status err";$("status").textContent="Je n'ai pas reconnu les colonnes date / nom / km dans « "+f.name+" ». Envoyez ce fichier à Claude pour que la page apprenne à le lire.";return}
+    KM=km;FILE=f.name;
+    const cnt={};Object.values(km).forEach(o=>Object.keys(o).forEach(d=>{const k=d.slice(0,7);cnt[k]=(cnt[k]||0)+1}));
+    const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0][0];
+    if(top!==$("mois").value){$("mois").value=top;load()}else{$("status").textContent=$("status").textContent.replace(/ · fichier.*$|\.$/,"")+" · fichier Geodynamics : "+f.name+".";render()}
+  }catch(e){$("status").className="status err";$("status").textContent="Le fichier n'a pas pu être lu : "+e.message}};
+  r.readAsArrayBuffer(f);
+}
+$("pick").onclick=()=>$("file").click();
+$("file").onchange=e=>{readFile(e.target.files[0]);e.target.value=""};
+const dz=$("drop");
+dz.addEventListener("dragover",e=>{e.preventDefault();dz.classList.add("over")});
+dz.addEventListener("dragleave",()=>dz.classList.remove("over"));
+dz.addEventListener("drop",e=>{e.preventDefault();dz.classList.remove("over");readFile(e.dataTransfer.files[0])});
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(TEXT);$("copy").textContent="Copié ✓";setTimeout(()=>$("copy").textContent="Copier le rapport",1500)}catch(e){}};
+$("print").onclick=()=>print();
+$("mois").onchange=()=>{if($("mois").value)load()};
+(async()=>{
+  const t=new Date();const d=t.getDate()<=15?new Date(t.getFullYear(),t.getMonth()-1,1):t;// début de mois : le mois précédent
+  $("mois").value=d.getFullYear()+"-"+pad(d.getMonth()+1);
+  await msal.handleRedirectPromise().catch(()=>{});
+  await token();
+  try{const r=await graph("/me/checkMemberGroups",{method:"POST",body:JSON.stringify({groupIds:[CONFIG.editorsGroupId]})});
+    if(!(r.value||[]).includes(CONFIG.editorsGroupId)){$("status").className="status err";$("status").textContent="Cette page est réservée aux éditeurs du planning.";$("drop").hidden=true;return}}
+  catch(e){$("status").className="status err";$("status").textContent="Impossible de vérifier vos droits. Réessayez dans un instant.";return}
+  load();
+})();
+</script>
+</body></html>
