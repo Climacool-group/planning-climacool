@@ -134,8 +134,34 @@ function toDate(v){
   return null;
 }
 function toNum(v){if(typeof v==="number")return v;if(typeof v!=="string")return NaN;const s=v.replace(/\s|km/gi,"").replace(",",".");return s===""?NaN:+s}
+const cellNum=v=>typeof v==="number"?v:toNum(v);
+function geoSheet(wb,test){for(const sn of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:""});for(let h=0;h<Math.min(rows.length,40);h++)if(test(rows[h].map(norm)))return{rows,h}}return null}
+function parseGeodynamics(wb){// export « Mobilité travail » de Geodynamics : un bloc par personne, une ligne par jour
+  const t=geoSheet(wb,hd=>hd.includes("km chauffeur")&&hd.includes("km passager"));if(!t)return null;
+  const{rows,h}=t,hd=rows[h].map(norm),grp=h>0?rows[h-1].map(norm):[];
+  const dc=hd.lastIndexOf("date"),jc=hd.indexOf("jour"),kc=hd.indexOf("km chauffeur"),kp=hd.indexOf("km passager"),st=hd.indexOf("debut travail"),
+    ec=grp.indexOf("erreur"),ap=grp.indexOf("absence payee"),an=grp.indexOf("absence non payee");
+  // lieu de début de journée (onglet « Work Details »)
+  const place={};const w=geoSheet(wb,hd=>hd.includes("nom pi")&&hd.includes("adresse"));
+  if(w){const wh=w.rows[w.h].map(norm),wd=wh.lastIndexOf("date"),pi=wh.indexOf("nom pi"),ad=wh.indexOf("adresse");
+    w.rows.slice(w.h+1).forEach(r=>{const d=toDate(r[wd]);if(d&&r[0])place[r[0]+"|"+d]=String(r[pi]||"").trim()||String(r[ad]||"").replace(/\s*\[.*\]$/,"").trim()})}
+  const out={};
+  for(let r=h+1;r<rows.length;r++){const row=rows[r];const n=String(row[0]||"").trim();
+    if(!n||/^(utilisateur|nom)$/i.test(n)||/^tota/i.test(String(row[jc]).trim())||/^tota/i.test(String(row[dc]).trim()))continue;
+    const d=toDate(row[dc]);if(!d)continue;
+    const km=(cellNum(row[kc])||0)+(cellNum(row[kp])||0);
+    const clock=st>=0&&cellNum(row[st])>0;
+    const err=ec>=0?String(row[ec]||"").trim():"";
+    const abs=[ap,an].filter(i=>i>=0).map(i=>row[i]).find(v=>typeof v==="string"&&v.trim())||"";
+    (out[n]=out[n]||{})[d]={km,clock:clock||km>0,err,abs:String(abs).trim(),place:place[n+"|"+d]||""};
+  }
+  // on oublie les comptes sans aucune activité du mois (comptes « Appli », personnes absentes du système)
+  Object.keys(out).forEach(n=>{if(!Object.values(out[n]).some(g=>g.clock||g.err||g.abs))delete out[n]});
+  return out;
+}
 function parseWorkbook(wb){
-  const km={};const add=(name,date,k)=>{if(!name||!date||!(k>0))return;const o=km[name]=km[name]||{};o[date]=(o[date]||0)+k};
+  const g=parseGeodynamics(wb);if(g)return g;
+  const km={};const add=(name,date,k)=>{if(!name||!date||!(k>0))return;const o=km[name]=km[name]||{};const e=o[date]=o[date]||{km:0,clock:true,err:"",abs:"",place:""};e.km+=k};
   let found=false;
   wb.SheetNames.forEach(sn=>{
     const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:""});
@@ -144,7 +170,7 @@ function parseWorkbook(wb){
       const dateCols=rows[h].map((c,i)=>toDate(c)?i:-1).filter(i=>i>=0);
       if(dateCols.length>=5){// une ligne par personne, une colonne par jour
         const nc=rows[h].findIndex((c,i)=>!dateCols.includes(i));
-        for(let r=h+1;r<rows.length;r++){const n=String(rows[r][nc>=0?nc:0]||"").trim();if(!n||/total/i.test(n))continue;dateCols.forEach(i=>add(n,toDate(rows[h][i]),toNum(rows[r][i])))}
+        for(let r=h+1;r<rows.length;r++){const n=String(rows[r][nc>=0?nc:0]||"").trim();if(!n||/^tota/i.test(n))continue;dateCols.forEach(i=>add(n,toDate(rows[h][i]),toNum(rows[r][i])))}
         found=true;return;
       }
       const di=hd.findIndex(c=>/\b(date|jour|day|datum)\b/.test(c));
@@ -152,7 +178,7 @@ function parseWorkbook(wb){
       const ki=hd.findIndex(c=>/(distance|kilomet|\bkm\b)/.test(c)&&!/(debut|fin|compteur|odometre|start|end|depart|arrivee|moyen)/.test(c));
       if(di>=0&&ki>=0){
         let last=ni<0?sn:"";
-        for(let r=h+1;r<rows.length;r++){const row=rows[r];if(ni>=0&&String(row[ni]).trim())last=String(row[ni]).trim();if(/total/i.test(String(row[di])))continue;add(last,toDate(row[di]),toNum(row[ki]))}
+        for(let r=h+1;r<rows.length;r++){const row=rows[r];if(ni>=0&&String(row[ni]).trim())last=String(row[ni]).trim();if(/^tota/i.test(String(row[di])))continue;add(last,toDate(row[di]),toNum(row[ki]))}
         found=true;return;
       }
     }
@@ -183,7 +209,8 @@ function render(){
   const days=[];for(let d=new Date(y,m-1,1);d.getMonth()===m-1;d=addDays(d,1))days.push(ymd(d));
   // km par nom du planning
   let geoNames=KM?Object.keys(KM).sort((a,b)=>a.localeCompare(b,"fr")):[];
-  const kmOf={};geoNames.forEach(g=>{const n=g in MAP?MAP[g]:guess(g,names);if(!n)return;const o=kmOf[n]=kmOf[n]||{};Object.entries(KM[g]).forEach(([d,k])=>o[d]=(o[d]||0)+k)});
+  const kmOf={};geoNames.forEach(g=>{const n=g in MAP?MAP[g]:guess(g,names);if(!n)return;const o=kmOf[n]=kmOf[n]||{};
+    Object.entries(KM[g]).forEach(([d,r])=>{const e=o[d]=o[d]||{km:0,clock:false,err:"",abs:"",place:""};e.km+=r.km;e.clock=e.clock||r.clock;e.err=e.err||r.err;e.abs=e.abs||r.abs;e.place=e.place||r.place})});
   const people=[...new Set([...names,...Object.keys(kmOf)])].sort((a,b)=>a.localeCompare(b,"fr"));
   let html="",txt="Salaires — "+MOIS[m-1]+" "+y+"\n";
   // 1. absences
@@ -191,7 +218,7 @@ function render(){
   people.forEach(n=>{
     const by={};let worked=0;days.forEach(d=>{const e=PLAN[d]&&PLAN[d][n];if(!e)return;e.abs.forEach(k=>(by[k]=by[k]||[]).push(d));if(e.work.length&&!e.abs.length)worked++});
     const parts=Object.entries(by).map(([k,ds])=>k+(ds.length>1?" "+ds.length+" jours, les ":" le ")+daysList(ds));
-    const tot=kmOf[n]?Math.round(Object.entries(kmOf[n]).filter(([d])=>d.startsWith($("mois").value)).reduce((s,[,k])=>s+k,0)):null;
+    const tot=kmOf[n]?Math.round(Object.entries(kmOf[n]).filter(([d])=>d.startsWith($("mois").value)).reduce((s,[,r])=>s+r.km,0)):null;
     const line=parts.length?parts.join(" ; "):"aucune absence";
     html+="<li><b>"+esc(n)+"</b> : "+esc(line)+(tot!==null?"<span class='k'>"+tot+" km</span>":"")+"<br><span class='mute'>"+worked+" jour"+(worked>1?"s":"")+" sur chantier au planning</span></li>";
     txt+="- "+n+" : "+line+(tot!==null?" — "+tot+" km":"")+"\n";
@@ -199,24 +226,28 @@ function render(){
   html+="</ul>";
   // 2. vérifications
   const msgs=[];
-  const noKm=KM?people.filter(n=>!kmOf[n]&&days.some(d=>PLAN[d]&&PLAN[d][n]&&!PLAN[d][n].abs.length)):[];// pas de véhicule à son nom ?
+  const noKm=KM?people.filter(n=>!kmOf[n]&&days.some(d=>PLAN[d]&&PLAN[d][n]&&!PLAN[d][n].abs.length)):[];// absent du fichier Geodynamics
+  const planTxt=e=>{if(!e)return"rien pour ce jour";if(e.abs.length)return e.abs.join(" / ");const w=[...new Set(e.work.filter(Boolean))];return w.length?"le chantier « "+w.join(" » et « ")+" »":"une journée de travail (chantier non précisé)"};
   days.forEach(d=>{
     const dt=new Date(d+"T12:00");const wd=dt.getDay()>0&&dt.getDay()<6;const dl=dLabel(d);
     people.forEach(n=>{
-      const e=PLAN[d]&&PLAN[d][n];const k=KM&&kmOf[n]?Math.round(kmOf[n][d]||0):0;
+      const e=PLAN[d]&&PLAN[d][n];const g=KM&&kmOf[n]&&kmOf[n][d];const k=g?Math.round(g.km):0;const here=!!(g&&g.clock);
+      const where=g&&g.place?", à "+g.place:"";
       if(e&&e.unsure)msgs.push(dl+", le planning indique « "+e.unsure+" » pour "+n+" : à confirmer.");
       if(!KM||noKm.includes(n))return;
-      if(e&&e.abs.length&&k>0)msgs.push(dl+", "+k+" km pour "+n+", alors que le planning indique "+e.abs.join(" / ")+".");
-      else if(e&&!e.abs.length&&!k){const w=[...new Set(e.work.filter(Boolean))];msgs.push(dl+", pas de km trouvé pour "+n+", pourtant le planning indique "+(w.length?"le chantier « "+w.join(" » et « ")+" »":"une journée de travail (chantier non précisé)")+".")}
-      else if(!e&&k>0)msgs.push(dl+", "+k+" km pour "+n+", mais "+n+" n'est pas dans le planning ce jour-là.");
-      else if(!e&&!k&&wd&&!fer[d]&&kmOf[n])msgs.push(dl+", ni planning ni km pour "+n+".");
+      if(g&&g.err)msgs.push(dl+", erreur de pointage pour "+n+" dans Geodynamics (ligne rouge) : à vérifier. Le planning indique "+planTxt(e)+".");
+      else if(g&&g.abs&&e&&!e.abs.length)msgs.push(dl+", Geodynamics indique « "+g.abs+" » pour "+n+", alors que le planning indique "+planTxt(e)+".");
+      else if(e&&e.abs.length&&here)msgs.push(dl+", "+n+" a pointé dans Geodynamics ("+k+" km"+where+") alors que le planning indique "+e.abs.join(" / ")+".");
+      else if(e&&!e.abs.length&&!here&&!(g&&g.abs)&&!fer[d])msgs.push(dl+", pas de km trouvé pour "+n+", pourtant le planning indique "+planTxt(e)+".");
+      else if(!e&&here)msgs.push(dl+", "+n+" a pointé dans Geodynamics ("+k+" km"+where+") mais n'est pas dans le planning ce jour-là.");
+      else if(!e&&!here&&wd&&!fer[d]&&kmOf[n])msgs.push(dl+", ni planning ni pointage pour "+n+".");
     });
   });
-  noKm.forEach(n=>msgs.push(n+" n'a aucun km dans le fichier Geodynamics ce mois-ci, alors que le planning l'indique sur chantier (passager d'un collègue, ou nom à relier plus bas ?)."));
+  noKm.forEach(n=>msgs.push(n+" n'a aucun pointage dans le fichier Geodynamics ce mois-ci, alors que le planning l'indique sur chantier (nom à relier plus bas ?)."));
   html+="<h2>À vérifier</h2>";txt+="\nÀ VÉRIFIER\n";
   if(!KM)html+="<p class='mute'>Déposez l'export Geodynamics ci-dessus pour comparer les kilomètres avec le planning.</p>";
   if(msgs.length){html+="<ul class='rep warn'>"+msgs.map(s=>"<li>"+esc(s.charAt(0).toUpperCase()+s.slice(1))+"</li>").join("")+"</ul>";msgs.forEach(s=>txt+="- "+s.charAt(0).toUpperCase()+s.slice(1)+"\n")}
-  else if(KM){html+="<p class='okmsg'>Rien à signaler : les kilomètres correspondent au planning.</p>";txt+="Rien à signaler.\n"}
+  else if(KM){html+="<p class='okmsg'>Rien à signaler : Geodynamics correspond au planning.</p>";txt+="Rien à signaler.\n"}
   const fd=Object.entries(fer).filter(([d])=>d.startsWith($("mois").value));
   if(fd.length)html+="<p class='mute'>Jours fériés ce mois-ci : "+esc(listFr(fd.map(([d,n])=>dLabel(d)+" ("+n+")")))+".</p>";
   // 3. correspondance des noms
@@ -239,7 +270,7 @@ async function load(){
 function readFile(f){
   if(!f)return;const r=new FileReader();
   r.onload=()=>{try{
-    const wb=XLSX.read(new Uint8Array(r.result),{type:"array",cellDates:true});const km=parseWorkbook(wb);
+    const wb=XLSX.read(new Uint8Array(r.result),{type:"array"});const km=parseWorkbook(wb);
     if(!km||!Object.keys(km).length){$("status").className="status err";$("status").textContent="Je n'ai pas reconnu les colonnes date / nom / km dans « "+f.name+" ». Envoyez ce fichier à Claude pour que la page apprenne à le lire.";return}
     KM=km;FILE=f.name;
     const cnt={};Object.values(km).forEach(o=>Object.keys(o).forEach(d=>{const k=d.slice(0,7);cnt[k]=(cnt[k]||0)+1}));
