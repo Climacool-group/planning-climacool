@@ -122,6 +122,9 @@ async function loadPlanning(y,m){
     splitNames(c.title).forEach(n=>{const e=day[n]=day[n]||{abs:[],work:[],unsure:false};
       if(k){if(!e.abs.includes(k))e.abs.push(k);if(/\?/.test(c.desc))e.unsure=c.desc.trim()}else e.work.push(c.desc.trim())})
   }));
+  // le week-end, une case sans nom d'ouvrier connu en semaine n'est qu'une note : on l'ignore
+  const known=new Set();Object.entries(res).forEach(([d,o])=>{const g=new Date(d+"T12:00").getDay();if(g>0&&g<6)Object.keys(o).forEach(n=>known.add(norm(n)))});
+  Object.entries(res).forEach(([d,o])=>{const g=new Date(d+"T12:00").getDay();if(g===0||g===6)Object.keys(o).forEach(n=>{if(!known.has(norm(n)))delete o[n]})});
   return res;
 }
 
@@ -208,6 +211,7 @@ function daysList(ds){// "03 et 04/11" ou "du 02 au 13/11" (les week-ends ne cou
 }
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function render(){
+  if(!PLAN)return;// le planning est encore en cours de lecture
   const [y,m]=$("mois").value.split("-").map(Number);const out=$("out");const fer=feries(y);
   const names=[...new Set(Object.values(PLAN).flatMap(o=>Object.keys(o)))].sort((a,b)=>a.localeCompare(b,"fr"));
   const days=[];for(let d=new Date(y,m-1,1);d.getMonth()===m-1;d=addDays(d,1))days.push(ymd(d));
@@ -243,8 +247,6 @@ function render(){
       else if(g&&g.abs&&e&&!e.abs.length)msgs.push(dl+", Geodynamics indique « "+g.abs+" » pour "+n+", alors que le planning indique "+planTxt(e)+".");
       else if(e&&e.abs.length&&here)msgs.push(dl+", "+n+" a pointé dans Geodynamics ("+k+" km"+where+") alors que le planning indique "+e.abs.join(" / ")+".");
       else if(e&&!e.abs.length&&!here&&!(g&&g.abs)&&!fer[d])msgs.push(dl+", pas de km trouvé pour "+n+", pourtant le planning indique "+planTxt(e)+".");
-      else if(!e&&here)msgs.push(dl+", "+n+" a pointé dans Geodynamics ("+k+" km"+where+") mais n'est pas dans le planning ce jour-là.");
-      else if(!e&&!here&&wd&&!fer[d]&&kmOf[n])msgs.push(dl+", ni planning ni pointage pour "+n+".");
     });
   });
   noKm.forEach(n=>msgs.push(n+" n'a aucun pointage dans le fichier Geodynamics ce mois-ci, alors que le planning l'indique sur chantier (nom à relier plus bas ?)."));
@@ -264,10 +266,13 @@ function render(){
   }else out.innerHTML=html;
   TEXT=txt;$("copy").disabled=$("print").disabled=false;
 }
+let loadId=0;
 async function load(){
+  const id=++loadId;PLAN=null;
   const[y,m]=$("mois").value.split("-").map(Number);
   $("status").className="status";$("status").textContent="Lecture du planning de "+MOIS[m-1]+" "+y+"…";$("out").innerHTML="";
-  try{PLAN=await loadPlanning(y,m-1)}catch(e){$("status").className="status err";$("status").textContent="Le planning n'a pas pu être lu ("+e.message+"). Réessayez dans un instant.";return}
+  let P;try{P=await loadPlanning(y,m-1)}catch(e){if(id!==loadId)return;$("status").className="status err";$("status").textContent="Le planning n'a pas pu être lu ("+e.message+"). Réessayez dans un instant.";return}
+  if(id!==loadId)return;PLAN=P;
   $("status").textContent="Planning de "+MOIS[m-1]+" "+y+" lu"+(FILE?" · fichier Geodynamics : "+FILE:"")+".";
   render();
 }
