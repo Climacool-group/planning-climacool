@@ -122,6 +122,9 @@ async function loadPlanning(y,m){
     splitNames(c.title).forEach(n=>{const e=day[n]=day[n]||{abs:[],work:[],unsure:false};
       if(k){if(!e.abs.includes(k))e.abs.push(k);if(/\?/.test(c.desc))e.unsure=c.desc.trim()}else e.work.push(c.desc.trim())})
   }));
+  // le week-end, une case sans nom d'ouvrier connu en semaine n'est qu'une note : on l'ignore
+  const known=new Set();Object.entries(res).forEach(([d,o])=>{const g=new Date(d+"T12:00").getDay();if(g>0&&g<6)Object.keys(o).forEach(n=>known.add(norm(n)))});
+  Object.entries(res).forEach(([d,o])=>{const g=new Date(d+"T12:00").getDay();if(g===0||g===6)Object.keys(o).forEach(n=>{if(!known.has(norm(n)))delete o[n]})});
   return res;
 }
 
