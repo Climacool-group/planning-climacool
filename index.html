@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#10223a"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Planning"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0b2f6b"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Planning"><meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Planning des équipes</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -162,10 +162,30 @@ dialog.wide{width:min(980px,96vw)}
  .mday{min-height:64px;padding:2px}.mday .n small{display:none}
  .chip{font-size:9px;padding:0 2px}
 }
+
+/* Design B « Bandeau Climacool » : planning clair fixe, bandeau bleu foncé, logo */
+:root,:root[data-theme=dark]{color-scheme:light;--bg:#ffffff;--ink:#10223a;--mute:#5b6b80;--line:#dde3ea;--soft:#f1f4f8;--we:#f7f9fc;--red:#e10600;--navy:#0b2f6b;--dhbg:#e4ecf8}
+body{background:#f3f6fa}
+.top{background:var(--navy);color:#fff;border-bottom:3px solid var(--red);--ink:#ffffff;--bg:var(--navy);--soft:rgba(255,255,255,.12);--line:rgba(255,255,255,.28);--mute:#c9d6ea}
+.top button.main{background:var(--red);border-color:var(--red);color:#fff}
+.top .badge{background:rgba(255,255,255,.16);color:#fff}
+.top .cal,.top .drop,.top dialog{--ink:#10223a;--bg:#ffffff;--soft:#f1f4f8;--line:#dde3ea;--mute:#5b6b80;color:var(--ink)}
+.brand{display:flex;align-items:center;gap:8px;padding-right:16px;border-right:1px solid rgba(255,255,255,.25);color:#fff;text-decoration:none}
+.brand svg{width:30px;height:30px;flex:none}
+.brand b{font:800 22px/1 Outfit,sans-serif;letter-spacing:-.01em}
+button.main{background:var(--red);border-color:var(--red)}
+.cell,.mday{background:#fff}
+.cell.we,.mday.we{background:var(--we)}
+.dh,.gut.corner{background:var(--dhbg);color:var(--navy);border-bottom-color:var(--navy)}
+.dtabs{background:#f3f6fa;border-bottom-color:var(--navy)}
+.dh.today{border-bottom-color:var(--red)}
+.dh.today b,.dh.today span{color:var(--red)}
+@media(max-width:600px){.brand{padding-right:0;border-right:0}.brand b{font-size:18px}.brand svg{width:26px;height:26px}}
 </style>
 </head><body>
 
 <header class="top">
+  <a class="brand" href="./" aria-label="Climacool, retour au planning"><svg viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="ccDisc"><circle cx="50" cy="52" r="44"/></clipPath></defs><g clip-path="url(#ccDisc)"><polygon points="50,62 -20,-8 -20,120 120,120 120,-8" fill="#fd0100"/><polygon points="50,47 2,-1 98,-1" fill="#0060ff"/></g></svg><b>Climacool</b></a>
   <h1>Planning des équipes</h1>
   <div class="wk">
     <button class="ico" id="prev" aria-label="Semaine précédente">‹</button>
