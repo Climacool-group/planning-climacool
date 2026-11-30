@@ -36,9 +36,29 @@ td select{width:100%}
 details{margin-top:24px}
 summary{cursor:pointer;font-weight:600}
 @media print{.top button,.top a,.drop,details,.noprint{display:none!important}body{background:#fff;color:#000}}
+
+/* Design B « Bandeau Climacool » : planning clair fixe, bandeau bleu foncé, logo */
+:root,:root[data-theme=dark]{color-scheme:light;--bg:#ffffff;--ink:#10223a;--mute:#5b6b80;--line:#dde3ea;--soft:#f1f4f8;--we:#f7f9fc;--red:#e10600;--navy:#0b2f6b;--dhbg:#e4ecf8}
+body{background:#f3f6fa}
+.top{background:var(--navy);color:#fff;border-bottom:3px solid var(--red);--ink:#ffffff;--bg:var(--navy);--soft:rgba(255,255,255,.12);--line:rgba(255,255,255,.28);--mute:#c9d6ea}
+.top button.main{background:var(--red);border-color:var(--red);color:#fff}
+.top .badge{background:rgba(255,255,255,.16);color:#fff}
+.top .cal,.top .drop,.top dialog{--ink:#10223a;--bg:#ffffff;--soft:#f1f4f8;--line:#dde3ea;--mute:#5b6b80;color:var(--ink)}
+.brand{display:flex;align-items:center;gap:8px;padding-right:16px;border-right:1px solid rgba(255,255,255,.25);color:#fff;text-decoration:none}
+.brand svg{width:30px;height:30px;flex:none}
+.brand b{font:800 22px/1 Outfit,sans-serif;letter-spacing:-.01em}
+button.main{background:var(--red);border-color:var(--red)}
+.cell,.mday{background:#fff}
+.cell.we,.mday.we{background:var(--we)}
+.dh,.gut.corner{background:var(--dhbg);color:var(--navy);border-bottom-color:var(--navy)}
+.dtabs{background:#f3f6fa;border-bottom-color:var(--navy)}
+.dh.today{border-bottom-color:var(--red)}
+.dh.today b,.dh.today span{color:var(--red)}
+@media(max-width:600px){.brand{padding-right:0;border-right:0}.brand b{font-size:18px}.brand svg{width:26px;height:26px}}
 </style>
 </head><body>
 <div class="top">
+  <a class="brand" href="./" aria-label="Climacool, retour au planning"><svg viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="ccDisc"><circle cx="50" cy="52" r="44"/></clipPath></defs><g clip-path="url(#ccDisc)"><polygon points="50,62 -20,-8 -20,120 120,120 120,-8" fill="#fd0100"/><polygon points="50,47 2,-1 98,-1" fill="#0060ff"/></g></svg><b>Climacool</b></a>
   <h1>Salaires du mois</h1>
   <label class="mute">Mois <input type="month" id="mois"></label>
   <span class="sp"></span>
