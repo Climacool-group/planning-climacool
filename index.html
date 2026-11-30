@@ -303,10 +303,15 @@ async function token(){
   catch(e){await msal.acquireTokenRedirect({scopes:SCOPES,account:acc});return new Promise(()=>{})}
 }
 async function graph(path,opt={},tries=0){
-  const r=await fetch(path.startsWith("http")?path:GRAPH+path,{...opt,headers:{Authorization:"Bearer "+await token(),"Content-Type":"application/json",Prefer:"HonorNonIndexedQueriesWarningMayFailRandomly",...(opt.headers||{})}});
-  if((r.status===429||r.status===503)&&tries<5){const wait=Math.min(30,+(r.headers.get("Retry-After")||2))*1000;await new Promise(ok=>setTimeout(ok,wait));return graph(path,opt,tries+1)}
+  // Microsoft sature (429/503) ou a un raté passager (500/502/504, coupure réseau) : on attend puis on réessaie (jusqu'à 8 fois)
+  const again=async(sec)=>{await new Promise(ok=>setTimeout(ok,Math.min(30,sec)*1000));return graph(path,opt,tries+1)};
+  const read=!opt.method||opt.method==="GET";let r;
+  try{r=await fetch(path.startsWith("http")?path:GRAPH+path,{...opt,headers:{Authorization:"Bearer "+await token(),"Content-Type":"application/json",Prefer:"HonorNonIndexedQueriesWarningMayFailRandomly",...(opt.headers||{})}})}
+  catch(e){if(read&&tries<8)return again(Math.min(2**tries,16));throw e}
+  if((r.status===429||r.status===503)&&tries<8)return again(Math.max(+(r.headers.get("Retry-After")||0),Math.min(2**tries,16)));
+  if((r.status===500||r.status===502||r.status===504)&&tries<3)return again(2**tries);
   if(r.status===403||r.status===401){const e=new Error("refusé");e.code="denied";throw e}
-  if(!r.ok)throw new Error("Graph "+r.status);
+  if(!r.ok){const e=new Error("Graph "+r.status);if(r.status===404)e.code="gone";throw e}
   return r.status===204?null:r.json();
 }
 let siteId=null;
@@ -324,9 +329,11 @@ const logColl={
 const toCard=(f,kind)=>{const c={day:+f.Day,line:+f.Line,order:+f.Ordre,title:f.Title||"",desc:f.Description||"",color:f.Couleur||"gris",h:f.Hauteur?+f.Hauteur:null};if(kind==="proposals"){c.target=f.Cible||"";c.author=f.Auteur||""}return c};
 const toFields=(wk,key,d,kind)=>{const f={Title:d.title,Semaine:wk,Cle:key,Day:d.day,Line:d.line,Ordre:d.order,Description:d.desc||"",Couleur:d.color,Hauteur:d.h||0};if(kind==="proposals"){f.Cible=d.target||"";f.Auteur=d.author||""}return f};
 const itemIds={};// cle -> id SharePoint
+const loaded={};// semaines déjà lues : une case inconnue y est forcément nouvelle (pas besoin de relire la semaine avant de l'ajouter)
 async function fetchWeek(wk,kind){
   let url=(await base(kind))+"/items?$expand=fields&$top=999&$filter=fields/Semaine eq '"+wk+"'";const docs=[];
   while(url){const r=await graph(url);r.value.forEach(it=>{const f=it.fields;itemIds[f.Cle]=it.id;docs.push({id:f.Cle,data:()=>toCard(f,kind)})});url=r["@odata.nextLink"]||null}
+  loaded[wk+"|"+(kind||"")]=true;
   return{docs};
 }
 const listeners={};
@@ -338,11 +345,11 @@ let pending={};
 function scheduleRefresh(wk){clearTimeout(pending[wk]);pending[wk]=setTimeout(()=>refresh(wk),400)}
 const m365db={collection(path){if(path==="log")return logColl;const[,wk,kind]=path.split("/");const lk=wk+"|"+kind;return{
   doc:key=>({
-    async set(d){const b=await base(kind);if(!itemIds[key])await fetchWeek(wk,kind);
-      if(itemIds[key])await graph(b+"/items/"+itemIds[key]+"/fields",{method:"PATCH",body:JSON.stringify(toFields(wk,key,d,kind))});
+    async set(d){const b=await base(kind);if(!itemIds[key]&&!loaded[wk+"|"+(kind||"")])await fetchWeek(wk,kind);
+      if(itemIds[key])try{await graph(b+"/items/"+itemIds[key]+"/fields",{method:"PATCH",body:JSON.stringify(toFields(wk,key,d,kind))})}catch(e){if(e.code==="gone")delete itemIds[key];scheduleRefresh(lk);throw e}
       else{const it=await graph(b+"/items",{method:"POST",body:JSON.stringify({fields:toFields(wk,key,d,kind)})});itemIds[key]=it.id}
       scheduleRefresh(lk)},
-    async delete(){const b=await base(kind);if(!itemIds[key])await fetchWeek(wk,kind);if(itemIds[key]){await graph(b+"/items/"+itemIds[key],{method:"DELETE"});delete itemIds[key]}scheduleRefresh(lk)}
+    async delete(){const b=await base(kind);if(!itemIds[key]&&!loaded[wk+"|"+(kind||"")])await fetchWeek(wk,kind);if(itemIds[key]){try{await graph(b+"/items/"+itemIds[key],{method:"DELETE"})}catch(e){if(e.code!=="gone")throw e}delete itemIds[key]}/* déjà supprimée par quelqu'un d'autre : rien à faire */scheduleRefresh(lk)}
   }),
   get:()=>fetchWeek(wk,kind),
   onSnapshot(next,err){const l={next,err};(listeners[lk]=listeners[lk]||[]).push(l);refresh(lk);return()=>{listeners[lk]=listeners[lk].filter(x=>x!==l);if(!listeners[lk].length)delete listeners[lk]}}
@@ -462,12 +469,21 @@ function cardEl(c,isProp){
 /* ---------- writes ---------- */
 function snapshot(ids){return ids.map(id=>{const c=cards.find(x=>x.id===id);return{id,before:c?{...c}:null}})}
 async function apply(ops,undoable=true,lbl){
-  if(!db||!canWrite)return;
+  if(!db||!canWrite)return false;
   logOps(ops,lbl);
   if(undoable){undoStack.push(ops.map(o=>({id:o.id,week:o.week||week,before:o.before})));if(undoStack.length>30)undoStack.shift();$("undo").disabled=false}
+  let done=0;
   try{
-    for(let i=0;i<ops.length;i+=20)await Promise.all(ops.slice(i,i+20).map(o=>{const ref=col(o.week||week).doc(o.id);return o.after?ref.set(clean(o.after)):ref.delete()}));
-  }catch(e){toast("Modification refusée : vous êtes en lecture seule.");canWrite=false;setMode();render()}
+    for(let i=0;i<ops.length;i+=20){await Promise.all(ops.slice(i,i+20).map(o=>{const ref=col(o.week||week).doc(o.id);return o.after?ref.set(clean(o.after)):ref.delete()}));done=Math.min(ops.length,i+20)}
+    return true;
+  }catch(e){
+    const m365=typeof m365Boot==="function";
+    if(!m365||(e&&e.code==="denied")){toast("Modification refusée : vous êtes en lecture seule.");canWrite=false;setMode();render();return false}
+    // panne passagère (réseau, Microsoft) : on reste en modification et on recharge ce qui est vraiment enregistré
+    toast(e&&e.code==="gone"?"Cette case vient d'être supprimée par quelqu'un d'autre. Le planning est remis à jour.":"Microsoft n'a pas répondu : "+(ops.length>1?(ops.length-done)+" modification(s) sur "+ops.length+" n'ont peut-être pas été enregistrées":"la modification n'a peut-être pas été enregistrée")+". Vérifiez la connexion et réessayez.");
+    try{window.dispatchEvent(new Event("focus"))}catch(x){}
+    return false;
+  }
 }
 const clean=c=>({day:c.day,line:c.line,order:c.order,title:c.title,desc:c.desc||"",color:c.color,h:c.h||null,updatedAt:Date.now()});
 /* ---------- historique ---------- */
@@ -638,12 +654,12 @@ function openReview(p){
   $("dlgRev").showModal();
 }
 $("rClose").onclick=()=>$("dlgRev").close();
-$("rOk").onclick=async()=>{const p=reviewing;$("dlgRev").close();if(!p)return;
+$("rOk").onclick=async()=>{const p=reviewing;$("dlgRev").close();if(!p)return;reviewing=null;if(p){props=props.filter(x=>x.id!==p.id);render()}/* plus de pointillés tout de suite : pas de double validation */
   const orig=p.target?cards.find(c=>c.id===p.target):null;
   const after={day:p.day,line:p.line,order:p.order,title:p.title,desc:p.desc,color:p.color,h:p.h,id:orig?orig.id:uid()};
   await apply([{id:after.id,before:orig?{...orig}:null,after}],true,"Proposition acceptée"+(p.author?" (de "+p.author+")":""));await pwrite(p,true);toast("Proposition acceptée",true)};
-$("rNo").onclick=async()=>{const p=reviewing;$("dlgRev").close();if(p&&await pwrite(p,true,"Proposition refusée"))toast("Proposition refusée")};
-$("rDel").onclick=async()=>{const p=reviewing;$("dlgRev").close();if(p&&await pwrite(p,true,"Proposition retirée"))toast("Proposition retirée")};
+$("rNo").onclick=async()=>{const p=reviewing;$("dlgRev").close();reviewing=null;if(p){props=props.filter(x=>x.id!==p.id);render()}/* plus de pointillés tout de suite : pas de double validation */if(p&&await pwrite(p,true,"Proposition refusée"))toast("Proposition refusée")};
+$("rDel").onclick=async()=>{const p=reviewing;$("dlgRev").close();reviewing=null;if(p){props=props.filter(x=>x.id!==p.id);render()}/* plus de pointillés tout de suite : pas de double validation */if(p&&await pwrite(p,true,"Proposition retirée"))toast("Proposition retirée")};
 
 /* ---------- copy day / week ---------- */
 function shiftLines(from,by){
@@ -704,7 +720,9 @@ async function doImport(replace){
   $("dlgImp").close();toast("Import en cours…");let n=0;
   for(const w of impData){const wk=w.week;const off=replace?0:w.ex.reduce((a,c)=>Math.max(a,c.line+2),0);
     const ops=(replace?w.ex.map(c=>({id:c.id,week:wk,before:{...c},after:null})):[]).concat(w.cases.map(c=>{const x={...c,id:uid(),line:c.line+off};return{id:x.id,week:wk,before:null,after:x}}));
-    await apply(ops,true,"Import de la semaine "+isoWeek(parse(wk))+(replace&&w.ex.length?" (remplacement)":""));n+=w.cases.length}
+    if(!await apply(ops,true,"Import de la semaine "+isoWeek(parse(wk))+(replace&&w.ex.length?" (remplacement)":""))){
+      toast("Import interrompu à la semaine "+isoWeek(parse(wk))+" : Microsoft n'a pas répondu. "+(n?n+" case(s) des semaines précédentes sont bien importées. ":"")+"Réessayez l'import du même fichier et choisissez « Remplacer ».");return}
+    n+=w.cases.length}
   const wk=impData[0].week;
   if(week!==wk){week=wk;try{history.replaceState(null,"","#"+week)}catch(e){}if(view==="week")subscribe()}
   toast(n+" case(s) importée(s)"+(impData.length>1?" sur "+impData.length+" semaines":""),true);
