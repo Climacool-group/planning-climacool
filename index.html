@@ -155,16 +155,16 @@ input:focus,textarea:focus{outline:2px solid var(--sky);border-color:transparent
 const msalLib=window.msal;
 /* ===== Microsoft 365 : connexion + stockage dans une liste SharePoint ===== */
 const CONFIG={
-  clientId:"__CLIENT_ID__",            // ID de l'application (Entra)
-  tenantId:"__TENANT_ID__",            // ID du locataire Microsoft 365
-  siteHost:"__TENANT__.sharepoint.com",// adresse SharePoint
+  clientId:"8c1ca95e-f05f-4b7b-8251-f42780ba2e36",            // ID de l'application (Entra)
+  tenantId:"b1ffb3b5-5eaf-43f2-821a-76b940392862",            // ID du locataire Microsoft 365
+  siteHost:"climacoolgroup.sharepoint.com",// adresse SharePoint
   sitePath:"/sites/Planning",          // site qui contient la liste
   listName:"PlanningCartes",           // nom de la liste
-  editorsGroupId:"__EDITORS_GROUP_ID__"// groupe autorisé à modifier
+  editorsGroupId:"0dd9aab3-e6c2-4dc1-a916-e9dc3f4cb800"// groupe autorisé à modifier
 };
 const SCOPES=["User.Read","Sites.ReadWrite.All","GroupMember.Read.All"];
 const GRAPH="https://graph.microsoft.com/v1.0";
-const msal=new msalLib.PublicClientApplication({auth:{clientId:CONFIG.clientId,authority:"https://login.microsoftonline.com/"+CONFIG.tenantId,redirectUri:location.origin+location.pathname},cache:{cacheLocation:"localStorage"}});
+const msal=new msalLib.PublicClientApplication({auth:{clientId:CONFIG.clientId,authority:"https://login.microsoftonline.com/"+CONFIG.tenantId,redirectUri:location.origin+location.pathname.replace(/index\.html$/,"")},cache:{cacheLocation:"localStorage"}});
 async function token(){
   const acc=msal.getAllAccounts()[0];
   if(!acc){await msal.loginRedirect({scopes:SCOPES});return new Promise(()=>{})}
