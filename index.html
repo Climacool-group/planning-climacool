@@ -65,6 +65,13 @@ fieldset{border:0;padding:0;margin:0}
 .opt label{display:flex;align-items:center;gap:8px;font-weight:400;margin:6px 0}
 .multi[hidden]{display:none}
 .card.dark{--cardink:#fff}
+.card.prop{height:auto;min-height:var(--h,46px);border:2px dashed var(--ink);background:repeating-linear-gradient(135deg,var(--c) 0 7px,color-mix(in srgb,var(--c) 45%,#fff) 7px 14px);box-shadow:none}
+.card.prop .who{font-size:11px;font-weight:600;margin-top:1px;opacity:.85}
+.card.chg::after{content:"";position:absolute;top:3px;right:3px;width:11px;height:11px;border-radius:50%;background:var(--orange);border:2px solid #fff}
+.pmode .card.prop{cursor:pointer}
+.review p{margin:6px 0}
+.review .pc{display:inline-block;padding:4px 8px;border-radius:5px;background:var(--c);color:var(--cardink);font-weight:600}
+.badge.prop{background:color-mix(in srgb,var(--orange) 18%,transparent);color:var(--ink)}
 .card.ph{opacity:.25}
 .card.sel{outline:3px solid var(--ink);outline-offset:1px;box-shadow:inset 0 14px 0 rgba(255,255,255,.28),0 0 0 6px color-mix(in srgb,var(--sky) 35%,transparent)}
 .mark{flex:0 0 4px;align-self:stretch;background:var(--orange);border-radius:2px;min-height:46px}
@@ -102,9 +109,11 @@ input:focus,textarea:focus{outline:2px solid var(--sky);border-color:transparent
   <div class="sp"></div>
   <button id="undo" disabled title="Ctrl+Z">↶ Annuler</button>
   <button id="copyWeek" class="main">Copier la semaine…</button>
+  <button id="preview" hidden title="Voir le planning comme un employé qui ne peut que proposer">Aperçu lecteur</button>
   <span class="badge" id="mode">Chargement…</span>
 </header>
 <p class="help" id="help">Double-cliquez dans un espace vide pour ajouter un ouvrier (sur plusieurs jours ou semaines si besoin). Glissez une case pour la déplacer ; maintenez <b>Ctrl</b> en lâchant pour la copier. Les cases d'une même ligne d'un jour se mettent côte à côte (une équipe). Cliquez sur une case pour la sélectionner (Suppr pour l'effacer), double-cliquez pour la modifier, tirez son bord du bas pour l'agrandir. Le « + » à gauche d'une ligne insère une ligne vide.</p>
+<p class="help" id="helpP" hidden>Vous pouvez <b>proposer</b> un changement : double-cliquez dans un espace vide pour proposer une case, double-cliquez sur une case pour proposer une modification, ou glissez-la pour proposer un déplacement. Votre proposition apparaît en pointillés pour tout le monde jusqu'à ce qu'elle soit acceptée ou refusée.</p>
 <main class="wrap"><div class="board" id="board"></div></main>
 
 <dialog id="dlg">
@@ -129,6 +138,18 @@ input:focus,textarea:focus{outline:2px solid var(--sky);border-color:transparent
       <button type="button" id="fDel" class="danger">Supprimer</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="dlgRev" class="review">
+  <h2 id="rTitle">Proposition</h2>
+  <div id="rBody"></div>
+  <div class="row">
+    <button class="main" id="rOk">Accepter</button>
+    <button id="rNo" class="danger">Refuser</button>
+    <button id="rDel" class="danger">Retirer ma proposition</button>
+    <span class="sp"></span>
+    <button id="rClose">Fermer</button>
+  </div>
 </dialog>
 
 <dialog id="dlgCopy">
@@ -160,6 +181,7 @@ const CONFIG={
   siteHost:"climacoolgroup.sharepoint.com",// adresse SharePoint
   sitePath:"/sites/Planning",          // site qui contient la liste
   listName:"PlanningCartes",           // nom de la liste
+  proposalsListName:"PlanningPropositions", // liste des propositions
   editorsGroupId:"0dd9aab3-e6c2-4dc1-a916-e9dc3f4cb800"// groupe autorisé à modifier
 };
 const SCOPES=["User.Read","Sites.ReadWrite.All","GroupMember.Read.All"];
@@ -177,39 +199,40 @@ async function graph(path,opt={}){
   if(!r.ok)throw new Error("Graph "+r.status);
   return r.status===204?null:r.json();
 }
-let listBase=null;
-async function base(){if(!listBase){const s=await graph("/sites/"+CONFIG.siteHost+":"+CONFIG.sitePath+"?$select=id");listBase="/sites/"+s.id+"/lists/"+encodeURIComponent(CONFIG.listName)}return listBase}
-const toCard=f=>({day:+f.Day,line:+f.Line,order:+f.Ordre,title:f.Title||"",desc:f.Description||"",color:f.Couleur||"gris",h:f.Hauteur?+f.Hauteur:null});
-const toFields=(wk,key,d)=>({Title:d.title,Semaine:wk,Cle:key,Day:d.day,Line:d.line,Ordre:d.order,Description:d.desc||"",Couleur:d.color,Hauteur:d.h||0});
+let siteId=null;
+async function base(kind){if(!siteId){const s=await graph("/sites/"+CONFIG.siteHost+":"+CONFIG.sitePath+"?$select=id");siteId=s.id}return"/sites/"+siteId+"/lists/"+encodeURIComponent(kind==="proposals"?CONFIG.proposalsListName:CONFIG.listName)}
+const toCard=(f,kind)=>{const c={day:+f.Day,line:+f.Line,order:+f.Ordre,title:f.Title||"",desc:f.Description||"",color:f.Couleur||"gris",h:f.Hauteur?+f.Hauteur:null};if(kind==="proposals"){c.target=f.Cible||"";c.author=f.Auteur||""}return c};
+const toFields=(wk,key,d,kind)=>{const f={Title:d.title,Semaine:wk,Cle:key,Day:d.day,Line:d.line,Ordre:d.order,Description:d.desc||"",Couleur:d.color,Hauteur:d.h||0};if(kind==="proposals"){f.Cible=d.target||"";f.Auteur=d.author||""}return f};
 const itemIds={};// cle -> id SharePoint
-async function fetchWeek(wk){
-  let url=(await base())+"/items?$expand=fields&$top=999&$filter=fields/Semaine eq '"+wk+"'";const docs=[];
-  while(url){const r=await graph(url);r.value.forEach(it=>{const f=it.fields;itemIds[f.Cle]=it.id;docs.push({id:f.Cle,data:()=>toCard(f)})});url=r["@odata.nextLink"]||null}
+async function fetchWeek(wk,kind){
+  let url=(await base(kind))+"/items?$expand=fields&$top=999&$filter=fields/Semaine eq '"+wk+"'";const docs=[];
+  while(url){const r=await graph(url);r.value.forEach(it=>{const f=it.fields;itemIds[f.Cle]=it.id;docs.push({id:f.Cle,data:()=>toCard(f,kind)})});url=r["@odata.nextLink"]||null}
   return{docs};
 }
 const listeners={};
-async function refresh(wk){if(!listeners[wk])return;try{const s=await fetchWeek(wk);(listeners[wk]||[]).forEach(f=>f.next(s))}catch(e){(listeners[wk]||[]).forEach(f=>f.err&&f.err(e))}}
+async function refresh(lk){if(!listeners[lk])return;const[wk,kind]=lk.split("|");try{const s=await fetchWeek(wk,kind);(listeners[lk]||[]).forEach(f=>f.next(s))}catch(e){(listeners[lk]||[]).forEach(f=>f.err&&f.err(e))}}
 setInterval(()=>Object.keys(listeners).forEach(refresh),20000);
 addEventListener("focus",()=>Object.keys(listeners).forEach(refresh));
 let pending={};
 function scheduleRefresh(wk){clearTimeout(pending[wk]);pending[wk]=setTimeout(()=>refresh(wk),400)}
-const m365db={collection(path){const wk=path.split("/")[1];return{
+const m365db={collection(path){const[,wk,kind]=path.split("/");const lk=wk+"|"+kind;return{
   doc:key=>({
-    async set(d){const b=await base();if(!itemIds[key])await fetchWeek(wk);
-      if(itemIds[key])await graph(b+"/items/"+itemIds[key]+"/fields",{method:"PATCH",body:JSON.stringify(toFields(wk,key,d))});
-      else{const it=await graph(b+"/items",{method:"POST",body:JSON.stringify({fields:toFields(wk,key,d)})});itemIds[key]=it.id}
-      scheduleRefresh(wk)},
-    async delete(){const b=await base();if(!itemIds[key])await fetchWeek(wk);if(itemIds[key]){await graph(b+"/items/"+itemIds[key],{method:"DELETE"});delete itemIds[key]}scheduleRefresh(wk)}
+    async set(d){const b=await base(kind);if(!itemIds[key])await fetchWeek(wk,kind);
+      if(itemIds[key])await graph(b+"/items/"+itemIds[key]+"/fields",{method:"PATCH",body:JSON.stringify(toFields(wk,key,d,kind))});
+      else{const it=await graph(b+"/items",{method:"POST",body:JSON.stringify({fields:toFields(wk,key,d,kind)})});itemIds[key]=it.id}
+      scheduleRefresh(lk)},
+    async delete(){const b=await base(kind);if(!itemIds[key])await fetchWeek(wk,kind);if(itemIds[key]){await graph(b+"/items/"+itemIds[key],{method:"DELETE"});delete itemIds[key]}scheduleRefresh(lk)}
   }),
-  get:()=>fetchWeek(wk),
-  onSnapshot(next,err){const l={next,err};(listeners[wk]=listeners[wk]||[]).push(l);refresh(wk);return()=>{listeners[wk]=listeners[wk].filter(x=>x!==l);if(!listeners[wk].length)delete listeners[wk]}}
+  get:()=>fetchWeek(wk,kind),
+  onSnapshot(next,err){const l={next,err};(listeners[lk]=listeners[lk]||[]).push(l);refresh(lk);return()=>{listeners[lk]=listeners[lk].filter(x=>x!==l);if(!listeners[lk].length)delete listeners[lk]}}
 }}};
 async function m365Boot(){
   await msal.handleRedirectPromise().catch(()=>{});
   await token();
   let canEdit=false;
   try{const r=await graph("/me/checkMemberGroups",{method:"POST",body:JSON.stringify({groupIds:[CONFIG.editorsGroupId]})});canEdit=(r.value||[]).includes(CONFIG.editorsGroupId)}catch(e){}
-  return{db:m365db,canEdit};
+  let me="";try{me=(await graph("/me?$select=displayName")).displayName||""}catch(e){}
+  return{db:m365db,canEdit,me};
 }
 
 {
@@ -231,9 +254,12 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 let week=ymd(monday(new Date()));
 try{const h=location.hash.slice(1);if(/^\d{4}-\d{2}-\d{2}$/.test(h))week=ymd(monday(parse(h)))}catch(e){}
 let cards=[];let db=null;let canWrite=false;let unsub=null;let loading=true;let failed=false;
+let props=[];let unsubP=null;let isEditor=false;let preview=false;let me="";
+const canPropose=()=>!!db&&!canWrite;
 const undoStack=[];
 
 const col=w=>db.collection("weeks/"+w+"/cards");
+const pcol=w=>db.collection("weeks/"+w+"/proposals");
 
 function label(){
   const m=parse(week),s=addDays(m,6);
@@ -246,7 +272,7 @@ function label(){
 
 function render(){
   label();
-  document.body.classList.toggle("edit",canWrite);
+  document.body.classList.toggle("edit",canWrite);document.body.classList.toggle("pmode",!!db);
   const b=$("board");b.innerHTML="";
   const m=parse(week),todayS=ymd(new Date());
   {const c=document.createElement("div");c.className="gut corner";b.append(c)}
@@ -258,24 +284,27 @@ function render(){
     b.append(h);
   });
   if(loading||failed){const s=document.createElement("div");s.className="state";s.textContent=failed?"Le planning n'a pas pu être chargé. Réessayez dans un instant.":"Chargement du planning…";b.append(s);return}
-  const maxLine=cards.reduce((a,c)=>Math.max(a,c.line),-1);
+  const maxLine=cards.concat(props).reduce((a,c)=>Math.max(a,c.line),-1);
+  const pending=new Set(props.map(p=>p.target).filter(Boolean));
   const rows=Math.max(maxLine+3,20);
   for(let r=0;r<rows;r++)for(let dIdx=-1;dIdx<7;dIdx++){
     if(dIdx<0){const g=document.createElement("div");g.className="gut";
       if(canWrite){const ins=document.createElement("button");ins.textContent="+";ins.title="Insérer une ligne vide ici (décale les lignes en dessous)";ins.onclick=()=>shiftLines(r,1);g.append(ins);
-        if(r<=maxLine&&!cards.some(c=>c.line===r)){const del=document.createElement("button");del.textContent="−";del.title="Supprimer cette ligne vide";del.onclick=()=>shiftLines(r+1,-1);g.append(del)}}
+        if(r<=maxLine&&!cards.some(c=>c.line===r)&&!props.some(c=>c.line===r)){const del=document.createElement("button");del.textContent="−";del.title="Supprimer cette ligne vide";del.onclick=()=>shiftLines(r+1,-1);g.append(del)}}
       b.append(g);continue}
     const cell=document.createElement("div");cell.className="cell"+(dIdx>4?" we":"");cell.dataset.day=dIdx;cell.dataset.line=r;
-    cards.filter(c=>c.day===dIdx&&c.line===r).sort((a,b)=>a.order-b.order).forEach(c=>cell.append(cardEl(c)));
+    cards.filter(c=>c.day===dIdx&&c.line===r).sort((a,b)=>a.order-b.order).forEach(c=>{const el=cardEl(c);if(pending.has(c.id)){el.classList.add("chg");el.title+="\n(changement proposé)"}cell.append(el)});
+    props.filter(c=>c.day===dIdx&&c.line===r).sort((a,b)=>a.order-b.order).forEach(p=>cell.append(cardEl(p,true)));
     b.append(cell);
   }
 }
 
-function cardEl(c){
+function cardEl(c,isProp){
   const e=document.createElement("div");e.className="card"+(c.id===selected?" sel":"")+(isDark(c.color)?" dark":"");e.style.setProperty("--c",hex(c.color));
   e.dataset.id=c.id;e.title=c.title+(c.desc?"\n"+c.desc:"");if(c.h)e.style.setProperty("--h",c.h+"px");
   const t=document.createElement("div");t.className="t";t.textContent=c.title;
   const d=document.createElement("div");d.className="d";d.textContent=c.desc||"";
+  if(isProp){e.classList.add("prop");e.dataset.p="1";const w=document.createElement("div");w.className="who";w.textContent=(c.target?"Changement proposé":"Proposé")+(c.author?" par "+c.author:"");e.title="En attente de confirmation\n"+e.title;e.append(t,w,d);return e}
   const rz=document.createElement("div");rz.className="rz";rz.title="Tirer pour agrandir";
   e.append(t,d,rz);return e;
 }
@@ -290,6 +319,10 @@ async function apply(ops,undoable=true){
   }catch(e){toast("Modification refusée : vous êtes en lecture seule.");canWrite=false;setMode();render()}
 }
 const clean=c=>({day:c.day,line:c.line,order:c.order,title:c.title,desc:c.desc||"",color:c.color,h:c.h||null,updatedAt:Date.now()});
+async function pwrite(p,del){
+  try{const r=pcol(week).doc(p.id);if(del)await r.delete();else await r.set({...clean(p),target:p.target||"",author:p.author||""});return true}
+  catch(e){toast("La proposition n'a pas pu être enregistrée.");return false}
+}
 async function undo(){
   const ops=undoStack.pop();$("undo").disabled=!undoStack.length;if(!ops)return;
   for(let i=0;i<ops.length;i+=20)await Promise.allSettled(ops.slice(i,i+20).map(o=>{const ref=col(o.week).doc(o.id);return o.before?ref.set(clean(o.before)):ref.delete()}));
@@ -302,17 +335,19 @@ function swatches(){const s=$("sw");s.innerHTML="";Object.entries(COLORS).forEac
   const custom=!COLORS[pickColor];const l=document.createElement("label");l.className="cust";l.title="Autre couleur";if(custom)l.style.setProperty("--c",hex(pickColor));l.setAttribute("aria-pressed",custom);
   const inp=document.createElement("input");inp.type="color";inp.value=hex(pickColor);inp.oninput=()=>{pickColor=inp.value;l.style.setProperty("--c",inp.value);s.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",false));l.setAttribute("aria-pressed",true)};
   l.append("+",inp);s.append(l)}
-function openEdit(c,isNew){
-  editing={...c,isNew};pickColor=c.color||"vert";
-  $("dlgTitle").textContent=isNew?"Nouvelle case":"Modifier la case";
+function openEdit(c,isNew,propose){
+  editing={...c,isNew,propose:!!propose};pickColor=c.color||"vert";
+  $("dlgTitle").textContent=propose?(isNew?"Proposer une case":"Proposer un changement"):isNew?"Nouvelle case":"Modifier la case";
+  $("fSave").textContent=propose?"Envoyer la proposition":"Enregistrer";
   $("fTitle").value=c.title||"";$("fDesc").value=c.desc||"";
-  $("fDel").hidden=isNew;$("fDup").hidden=isNew;$("multi").hidden=!isNew;
-  if(isNew){const fd=$("fDays");fd.innerHTML="";DAYS.forEach((n,i)=>{const l=document.createElement("label");const cb=document.createElement("input");cb.type="checkbox";cb.value=i;cb.checked=i===c.day;l.append(cb,n.slice(0,3)+".");fd.append(l)});$("fWeeks").value=1}
+  $("fDel").hidden=isNew||!!propose;$("fDup").hidden=isNew||!!propose;$("multi").hidden=!isNew||!!propose;
+  if(isNew&&!propose){const fd=$("fDays");fd.innerHTML="";DAYS.forEach((n,i)=>{const l=document.createElement("label");const cb=document.createElement("input");cb.type="checkbox";cb.value=i;cb.checked=i===c.day;l.append(cb,n.slice(0,3)+".");fd.append(l)});$("fWeeks").value=1}
   swatches();$("dlg").showModal();$("fTitle").focus();
 }
 $("form").addEventListener("submit",e=>{
   e.preventDefault();const title=$("fTitle").value.trim();if(!title)return;
-  const after={...editing,title,desc:$("fDesc").value.trim(),color:pickColor};delete after.isNew;
+  const after={...editing,title,desc:$("fDesc").value.trim(),color:pickColor};delete after.isNew;delete after.propose;
+  if(editing.propose){const p={...after,id:uid(),target:editing.isNew?"":editing.id,author:me};$("dlg").close();pwrite(p).then(ok=>ok&&toast("Proposition envoyée. Elle reste en pointillés jusqu'à sa confirmation."));return}
   if(editing.isNew){
     const days=[...$("fDays").querySelectorAll("input:checked")].map(x=>+x.value);if(!days.length)days.push(editing.day);
     const nW=Math.min(26,Math.max(1,parseInt($("fWeeks").value)||1));const ops=[];
@@ -329,15 +364,18 @@ $("fDel").onclick=()=>{const c=cards.find(x=>x.id===editing.id);apply([{id:c.id,
 $("fDup").onclick=()=>{const c=cards.find(x=>x.id===editing.id);const n={...c,id:uid(),order:c.order+.5};apply([{id:n.id,before:null,after:n}]);$("dlg").close()};
 
 $("board").addEventListener("dblclick",e=>{
-  const ce=e.target.closest(".card");if(ce){const c=cards.find(x=>x.id===ce.dataset.id);if(c&&canWrite)openEdit(c,false);return}
-  if(!canWrite)return;const cell=e.target.closest(".cell");if(!cell)return;
+  const ce=e.target.closest(".card");
+  if(ce&&ce.dataset.p){const p=props.find(x=>x.id===ce.dataset.id);if(p)openReview(p);return}
+  if(ce){const c=cards.find(x=>x.id===ce.dataset.id);if(c&&canWrite)openEdit(c,false);else if(c&&canPropose())openEdit(c,false,true);return}
+  if(!canWrite&&!canPropose())return;const cell=e.target.closest(".cell");if(!cell)return;
   const day=+cell.dataset.day,line=+cell.dataset.line;
   const inCell=cards.filter(c=>c.day===day&&c.line===line);
-  openEdit({id:uid(),day,line,order:inCell.reduce((a,c)=>Math.max(a,c.order),0)+1,title:"",desc:"",color:"vert"},true);
+  openEdit({id:uid(),day,line,order:inCell.reduce((a,c)=>Math.max(a,c.order),0)+1,title:"",desc:"",color:"vert"},true,!canWrite);
 });
 
 /* ---------- drag & drop (mouse + touch) ---------- */
 let drag=null;let selected=null;
+const canDrag=el=>!el.dataset.p&&(canWrite||canPropose());
 document.addEventListener("pointerdown",e=>{if(!e.target.closest(".card")&&!e.target.closest("dialog")&&selected){selected=null;document.querySelectorAll(".card.sel").forEach(x=>x.classList.remove("sel"))}});
 addEventListener("keydown",e=>{if(!selected||!canWrite||document.querySelector("dialog[open]"))return;const c=cards.find(x=>x.id===selected);if(!c)return;
   if(e.key==="Delete"||e.key==="Backspace"){e.preventDefault();selected=null;apply([{id:c.id,before:{...c},after:null}]);toast("Case supprimée",true)}
@@ -346,10 +384,10 @@ $("board").addEventListener("pointerdown",e=>{
   const el=e.target.closest(".card");if(!el||e.button>0)return;
   if(canWrite&&e.target.classList.contains("rz")){e.preventDefault();drag={el,id:el.dataset.id,resize:true,y:e.clientY,h0:el.offsetHeight};el.setPointerCapture(e.pointerId);el.classList.add("rs");return}
   drag={el,id:el.dataset.id,x:e.clientX,y:e.clientY,moved:false};
-  if(canWrite)el.setPointerCapture(e.pointerId);
+  if(canDrag(el))el.setPointerCapture(e.pointerId);
 });
 $("board").addEventListener("pointermove",e=>{
-  if(!drag||!canWrite)return;
+  if(!drag||!canDrag(drag.el))return;
   if(drag.resize){drag.h=Math.round(Math.min(400,Math.max(46,drag.h0+e.clientY-drag.y))/4)*4;drag.el.style.setProperty("--h",drag.h+"px");return}
   if(!drag.moved){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;startDrag(e)}
   moveDrag(e);
@@ -372,7 +410,7 @@ function startDrag(e){
 function target(e){
   drag.g.hidden=true;const under=document.elementFromPoint(e.clientX,e.clientY);drag.g.hidden=false;
   const cell=under&&under.closest(".cell");if(!cell)return null;
-  const els=[...cell.querySelectorAll(".card")].filter(x=>x!==drag.el);
+  const els=[...cell.querySelectorAll(".card:not(.prop)")].filter(x=>x!==drag.el);
   let idx=els.length;
   for(let i=0;i<els.length;i++){const r=els[i].getBoundingClientRect();if(e.clientY<r.bottom&&e.clientX<r.left+r.width/2){idx=i;break}}
   return{cell,els,idx};
@@ -394,15 +432,39 @@ function endDrag(e,d){
   const prev=t.idx>0?ord[t.idx-1]:null,next=t.idx<ord.length?ord[t.idx]:null;
   const order=prev==null&&next==null?1:prev==null?next-1:next==null?prev+1:(prev+next)/2;
   const day=+t.cell.dataset.day,line=+t.cell.dataset.line;
+  if(!canWrite){if(c.day===day&&c.line===line)return;const p={...c,id:uid(),day,line,order,target:c.id,author:me};pwrite(p).then(ok=>ok&&toast("Déplacement proposé. Il reste en pointillés jusqu'à sa confirmation."));return}
   const copy=e.ctrlKey||e.metaKey||e.altKey;
   if(copy){const n={...c,id:uid(),day,line,order};apply([{id:n.id,before:null,after:n}]);toast("Case copiée")}
   else{if(c.day===day&&c.line===line&&c.order===order)return;const after={...c,day,line,order};
     cards=cards.map(x=>x.id===c.id?after:x);render();apply([{id:c.id,before:{...c},after}])}
 }
 
+/* ---------- proposals review ---------- */
+let reviewing=null;
+function openReview(p){
+  reviewing=p;const own=!!me&&p.author===me;
+  const orig=p.target?cards.find(c=>c.id===p.target):null;
+  $("rTitle").textContent=p.target?"Changement proposé":"Case proposée";
+  const b=$("rBody");b.innerHTML="";
+  const line=(lbl,c)=>{const q=document.createElement("p");q.append(lbl+" ");const sp=document.createElement("span");sp.className="pc";sp.style.setProperty("--c",hex(c.color));sp.style.color=isDark(c.color)?"#fff":"#10223a";sp.textContent=c.title+(c.desc?" · "+c.desc:"");q.append(sp," ("+DAYS[c.day].toLowerCase()+")");b.append(q)};
+  const who=document.createElement("p");who.textContent="Proposé par "+(p.author||"un employé")+".";b.append(who);
+  if(orig)line("Actuellement :",orig);else if(p.target){const q=document.createElement("p");q.textContent="La case d'origine n'existe plus.";b.append(q)}
+  line(p.target?"Proposé :":"Nouvelle case :",p);
+  $("rOk").hidden=!canWrite;$("rNo").hidden=!canWrite;$("rDel").hidden=canWrite||!own;
+  $("dlgRev").showModal();
+}
+$("rClose").onclick=()=>$("dlgRev").close();
+$("rOk").onclick=async()=>{const p=reviewing;$("dlgRev").close();if(!p)return;
+  const orig=p.target?cards.find(c=>c.id===p.target):null;
+  const after={day:p.day,line:p.line,order:p.order,title:p.title,desc:p.desc,color:p.color,h:p.h,id:orig?orig.id:uid()};
+  await apply([{id:after.id,before:orig?{...orig}:null,after}]);await pwrite(p,true);toast("Proposition acceptée",true)};
+$("rNo").onclick=async()=>{const p=reviewing;$("dlgRev").close();if(p&&await pwrite(p,true))toast("Proposition refusée")};
+$("rDel").onclick=async()=>{const p=reviewing;$("dlgRev").close();if(p&&await pwrite(p,true))toast("Proposition retirée")};
+
 /* ---------- copy day / week ---------- */
 function shiftLines(from,by){
   const ops=cards.filter(c=>c.line>=from).map(c=>({id:c.id,before:{...c},after:{...c,line:c.line+by}}));
+  props.filter(p=>p.line>=from).forEach(p=>pwrite({...p,line:p.line+by}));
   if(!ops.length)return;cards=cards.map(c=>c.line>=from?{...c,line:c.line+by}:c);render();apply(ops);
   toast(by>0?"Ligne vide insérée":"Ligne vide supprimée",true);
 }
@@ -438,16 +500,18 @@ $("cGo").onclick=async()=>{
 
 /* ---------- navigation & data ---------- */
 function subscribe(){
-  if(unsub){unsub();unsub=null}
-  cards=[];loading=true;failed=false;render();
+  if(unsub){unsub();unsub=null}if(unsubP){unsubP();unsubP=null}
+  cards=[];props=[];loading=true;failed=false;render();
   if(!db){loading=false;render();return}
   const myWeek=week;const timer=setTimeout(()=>{if(loading&&week===myWeek){failed=true;render()}},10000);
+  unsubP=pcol(week).onSnapshot(s=>{if(week!==myWeek)return;props=s.docs.map(d=>({id:d.id,...d.data()}));if(!drag&&!loading)render()},()=>{});
   unsub=col(week).onSnapshot(s=>{if(week!==myWeek)return;clearTimeout(timer);loading=false;failed=false;cards=s.docs.map(d=>({id:d.id,...d.data()}));if(!drag)render()},()=>{clearTimeout(timer);failed=true;render()});
 }
 function go(n){week=ymd(addDays(parse(week),n));try{history.replaceState(null,"","#"+week)}catch(e){}subscribe()}
 $("prev").onclick=()=>go(-7);$("next").onclick=()=>go(7);
 $("today").onclick=()=>{week=ymd(monday(new Date()));try{history.replaceState(null,"","#"+week)}catch(e){}subscribe()};
 $("undo").onclick=undo;
+$("preview").onclick=()=>{preview=!preview;canWrite=isEditor&&!preview;selected=null;setMode();render()};
 addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key==="z"&&!$("dlg").open&&canWrite){e.preventDefault();undo()}});
 addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(/^\d{4}-\d{2}-\d{2}$/.test(h)&&ymd(monday(parse(h)))!==week){week=ymd(monday(parse(h)));subscribe()}});
 
@@ -455,8 +519,9 @@ function setMode(){
   const m=$("mode");
   if(!db){m.textContent="Hors ligne";m.className="badge";}
   else if(canWrite){m.textContent="Mode modification";m.className="badge ok"}
-  else{m.textContent="Lecture seule";m.className="badge"}
-  $("copyWeek").hidden=!canWrite;$("undo").hidden=!canWrite;$("help").hidden=!canWrite;
+  else{m.textContent=preview?"Aperçu lecteur : propositions":"Lecture seule · propositions possibles";m.className="badge prop"}
+  $("copyWeek").hidden=!canWrite;$("undo").hidden=!canWrite;$("help").hidden=!canWrite;$("helpP").hidden=!canPropose();
+  $("preview").hidden=!isEditor;$("preview").textContent=preview?"Revenir en modification":"Aperçu lecteur";
 }
 let toastT=null;
 function toast(msg,withUndo,onOpen){
@@ -469,7 +534,7 @@ function toast(msg,withUndo,onOpen){
 
 setMode();render();
 (async()=>{
-  try{const r=await m365Boot();db=r.db;canWrite=r.canEdit}catch(e){db=null;failed=true}
+  try{const r=await m365Boot();db=r.db;isEditor=canWrite=r.canEdit;me=r.me}catch(e){db=null;failed=true}
   setMode();subscribe();
 })();
 }
