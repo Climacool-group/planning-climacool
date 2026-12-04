@@ -103,15 +103,16 @@ input:focus,textarea:focus{outline:2px solid var(--sky);border-color:transparent
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .calw{position:relative}
 .calbtn svg{width:18px;height:18px;display:block;margin:auto}
-.cal{position:absolute;top:44px;left:50%;transform:translateX(-50%);z-index:40;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(10,20,35,.18);padding:10px;width:290px}
+.cal{position:absolute;top:44px;left:0;z-index:40;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(10,20,35,.18);padding:10px;width:290px}
 .cal .ch{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
 .cal .ch b{font:600 15px Outfit,sans-serif}
 .cal .ch button{min-height:30px;width:30px;padding:0}
 .cal table{width:100%;border-collapse:collapse;font-size:13px;text-align:center}
 .cal th{font-weight:500;color:var(--mute);padding:3px 0;font-size:12px}
 .cal td{padding:1px}
-.cal td.wn{color:var(--mute);font-size:11px}
-.cal td button{min-height:0;width:32px;height:30px;padding:0;border:0;background:transparent;border-radius:6px;font-size:13px}
+.cal td.wn{color:var(--sky);font-size:11px;font-weight:600}
+.cal th:first-child{color:var(--sky)}
+.cal td button{min-height:0;width:100%;max-width:32px;height:30px;padding:0;border:0;background:transparent;border-radius:6px;font-size:13px}
 .cal td button:hover{background:var(--soft)}
 .cal td button.out{color:var(--mute);opacity:.6}
 .cal td button.td{outline:2px solid var(--sky);outline-offset:-2px;font-weight:600}
@@ -159,7 +160,7 @@ dialog.wide{width:min(980px,96vw)}
  .wrap{padding-left:max(10px,env(safe-area-inset-left,0px));padding-right:max(10px,env(safe-area-inset-right,0px))}
  .board.month{min-width:0;grid-template-columns:repeat(7,minmax(0,1fr))}
  .board.month .dh{padding:6px 2px}.board.month .dh b{font-size:12px}
- .mday{min-height:64px;padding:2px}.mday .n small{display:none}
+ .mday{min-height:64px;padding:2px}.mday .n{flex-wrap:wrap;column-gap:2px}.mday .n small{font-size:9px}
  .chip{font-size:9px;padding:0 2px}
 }
 
@@ -181,6 +182,14 @@ button.main{background:var(--red);border-color:var(--red)}
 .dh.today{border-bottom-color:var(--red)}
 .dh.today b,.dh.today span{color:var(--red)}
 @media(max-width:600px){.brand{padding-right:0;border-right:0}.brand b{font-size:18px}.brand svg{width:26px;height:26px}}
+@media (orientation:landscape) and (max-height:500px){
+ .top{gap:6px 10px;padding-block:6px 6px}
+ h1,.help{display:none!important}
+ .brand{padding-right:6px}.brand b{font-size:17px}.brand svg{width:24px;height:24px}
+ .top button,.top .ico{min-height:34px}
+ #impBtn,#logBtn,#preview,#copyWeek,#undo{display:none!important}
+ .wrap{padding-left:max(10px,env(safe-area-inset-left,0px));padding-right:max(10px,env(safe-area-inset-right,0px))}
+}
 </style>
 </head><body>
 
@@ -770,7 +779,7 @@ function drawCal(){
   const pb=document.createElement("button");pb.textContent="‹";pb.setAttribute("aria-label","Mois précédent");pb.onclick=()=>{calMonth=ymd(new Date(a.getFullYear(),a.getMonth()-1,1));drawCal()};
   const nb=document.createElement("button");nb.textContent="›";nb.setAttribute("aria-label","Mois suivant");nb.onclick=()=>{calMonth=ymd(new Date(a.getFullYear(),a.getMonth()+1,1));drawCal()};
   const t=document.createElement("b");t.textContent=MNAMES[a.getMonth()]+" "+a.getFullYear();hd.append(pb,t,nb);c.append(hd);
-  const tb=document.createElement("table");const th=document.createElement("tr");["S","Lu","Ma","Me","Je","Ve","Sa","Di"].forEach(x=>{const e=document.createElement("th");e.textContent=x;th.append(e)});tb.append(th);
+  const tb=document.createElement("table");const th=document.createElement("tr");["Sem","Lu","Ma","Me","Je","Ve","Sa","Di"].forEach(x=>{const e=document.createElement("th");e.textContent=x;th.append(e)});tb.append(th);
   const last=new Date(a.getFullYear(),a.getMonth()+1,0);
   for(let m=monday(a);m<=last;m=addDays(m,7)){const tr=document.createElement("tr");if(view==="week"&&ymd(m)===week)tr.className="cur";
     const wn=document.createElement("td");wn.className="wn";wn.textContent=isoWeek(m);tr.append(wn);
@@ -783,7 +792,9 @@ function drawCal(){
   const f=document.createElement("div");f.className="cf";const tdb=document.createElement("button");tdb.textContent="Aujourd'hui";tdb.onclick=()=>{closeCal();$("today").click()};f.append(tdb);c.append(f);
 }
 function closeCal(){$("cal").hidden=true;$("calBtn").setAttribute("aria-expanded","false")}
-$("calBtn").onclick=e=>{e.stopPropagation();if(!$("cal").hidden){closeCal();return}const base=view==="month"?parse(monthAnchor):addDays(parse(week),3);calMonth=ymd(new Date(base.getFullYear(),base.getMonth(),1));drawCal();$("cal").hidden=false;$("calBtn").setAttribute("aria-expanded","true")};
+$("calBtn").onclick=e=>{e.stopPropagation();if(!$("cal").hidden){closeCal();return}const base=view==="month"?parse(monthAnchor):addDays(parse(week),3);calMonth=ymd(new Date(base.getFullYear(),base.getMonth(),1));drawCal();$("cal").hidden=false;placeCal();$("calBtn").setAttribute("aria-expanded","true")};
+function placeCal(){const c=$("cal"),w=c.parentElement.getBoundingClientRect(),vw=document.documentElement.clientWidth;const cw=Math.min(290,vw-16);c.style.width=cw+"px";let x=w.left+w.width/2-cw/2;x=Math.max(8,Math.min(x,vw-8-cw));c.style.left=(x-w.left)+"px"}
+addEventListener("resize",()=>{if(!$("cal").hidden)placeCal()});
 document.addEventListener("click",e=>{if(!$("cal").hidden&&!e.target.closest(".calw"))closeCal()});
 addEventListener("keydown",e=>{if(e.key==="Escape")closeCal()});
 
